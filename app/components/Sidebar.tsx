@@ -39,8 +39,6 @@ export default function Sidebar({
   menuOpen,
   setMenuOpen,
 }: Props) {
-      const filtered = notes; // ✅ simple alias pour corriger l'erreur
-
   return (
     <>
       {/* === Bouton burger (mobile) === */}
@@ -168,6 +166,9 @@ export default function Sidebar({
         
 
         <div className="space-y-1 max-h-[calc(100vh-200px)] overflow-y-auto">
+  {sidebarView === 'notes' && search && notes.length === 0 && (
+    <div className="p-2 text-sm text-gray-400">Aucun résultat</div>
+  )}
   {sidebarView === 'notes' ? (
     notes.map((n) => (
       <div

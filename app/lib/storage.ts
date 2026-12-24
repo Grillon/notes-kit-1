@@ -48,6 +48,55 @@ function base64ToBlob(base64: string): Blob {
   return new Blob([u8arr], { type: mime });
 }
 
+/* === Pièces jointes === */
+/** Destination `image:ID` ou `file:ID` d'un lien ou d'une image Markdown. */
+const ATTACHMENT_REF = /(\]\(\s*<?|\]:\s*<?)(image|file):(\d+)/g;
+
+type Exported<T> = Omit<T, 'data'> & { data: string };
+
+/** Associe chaque pièce importée à son double local (même note, nom et contenu). */
+async function findExisting<T extends ImageData | FileData>(
+  table: Table<T, number>,
+  incoming: Exported<T>[]
+): Promise<Map<Exported<T>, number>> {
+  const payload = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(',') + 1);
+  const known = new Map<Exported<T>, number>();
+  for (const item of incoming) {
+    const candidates = await table
+      .where('noteId')
+      .equals(item.noteId)
+      .filter((local) => local.name === item.name)
+      .toArray();
+    for (const local of candidates) {
+      if (payload(await blobToBase64(local.data)) === payload(item.data)) {
+        known.set(item, local.id!);
+        break;
+      }
+    }
+  }
+  return known;
+}
+
+/** Ajoute les pièces absentes et renvoie la table « id exporté → id local ». */
+async function addAttachments<T extends ImageData | FileData>(
+  table: Table<T, number>,
+  incoming: Exported<T>[],
+  known: Map<Exported<T>, number>
+): Promise<Map<number, number>> {
+  const ids = new Map<number, number>();
+  for (const item of incoming) {
+    let localId = known.get(item);
+    if (localId === undefined) {
+      const row = { ...item, data: base64ToBlob(item.data) } as unknown as T;
+      // L'id d'origine n'est gardé que s'il est libre dans cette base.
+      if (row.id !== undefined && (await table.get(row.id))) delete row.id;
+      localId = await table.add(row);
+    }
+    if (item.id !== undefined) ids.set(item.id, localId);
+  }
+  return ids;
+}
+
 /* === Storage API principale === */
 export const storage = {
   async list(): Promise<Note[]> {
@@ -75,11 +124,32 @@ export const storage = {
     return updated;
   },
 
+  /**
+   * Supprime une note et ses pièces jointes. Celles qu'une autre note utilise
+   * encore sont conservées et rattachées à cette note.
+   */
   async remove(id: string) {
     await db.transaction('rw', db.notes, db.images, db.files, async () => {
-      await db.images.where('noteId').equals(id).delete();
-      await db.files.where('noteId').equals(id).delete();
       await db.notes.delete(id);
+
+      const newOwner = new Map<string, string>(); // "image:3" → id de la note
+      await db.notes.each((note) => {
+        for (const [, , kind, ref] of (note.content || '').matchAll(ATTACHMENT_REF)) {
+          const key = `${kind}:${ref}`;
+          if (!newOwner.has(key)) newOwner.set(key, note.id);
+        }
+      });
+
+      for (const img of await db.images.where('noteId').equals(id).toArray()) {
+        const noteId = newOwner.get(`image:${img.id}`);
+        if (noteId) await db.images.update(img.id!, { noteId });
+        else await db.images.delete(img.id!);
+      }
+      for (const f of await db.files.where('noteId').equals(id).toArray()) {
+        const noteId = newOwner.get(`file:${f.id}`);
+        if (noteId) await db.files.update(f.id!, { noteId });
+        else await db.files.delete(f.id!);
+      }
     });
   },
 
@@ -110,39 +180,31 @@ export const storage = {
   async import(json: string) {
     const { notes, images = [], files = [] } = JSON.parse(json);
 
+    // Lire un Blob dans une transaction IndexedDB la fermerait : les pièces
+    // jointes déjà présentes sont donc repérées avant de l'ouvrir.
+    const knownImages = await findExisting(db.images, images);
+    const knownFiles = await findExisting(db.files, files);
+
     await db.transaction('rw', db.notes, db.images, db.files, async () => {
+      const imageIds = await addAttachments(db.images, images, knownImages);
+      const fileIds = await addAttachments(db.files, files, knownFiles);
+
       for (const note of notes) {
         const existing = await db.notes.get(note.id);
-        if (existing) {
-          if (
-            new Date(note.updatedAt).getTime() >
-            new Date(existing.updatedAt).getTime()
-          ) {
-            await db.notes.put(note);
+        if (
+          existing &&
+          new Date(note.updatedAt).getTime() <= new Date(existing.updatedAt).getTime()
+        ) {
+          continue;
+        }
+        const content = (note.content || '').replace(
+          ATTACHMENT_REF,
+          (match: string, prefix: string, kind: string, id: string) => {
+            const newId = (kind === 'image' ? imageIds : fileIds).get(Number(id));
+            return newId === undefined ? match : `${prefix}${kind}:${newId}`;
           }
-        } else {
-          await db.notes.add(note);
-        }
-      }
-
-      for (const img of images) {
-        const existing = await db.images
-          .where({ noteId: img.noteId, name: img.name })
-          .first();
-        if (!existing) {
-          const blob = base64ToBlob(img.data);
-          await db.images.add({ ...img, data: blob });
-        }
-      }
-
-      for (const f of files) {
-        const existing = await db.files
-          .where({ noteId: f.noteId, name: f.name })
-          .first();
-        if (!existing) {
-          const blob = base64ToBlob(f.data);
-          await db.files.add({ ...f, data: blob });
-        }
+        );
+        await db.notes.put({ ...note, content });
       }
     });
   },
