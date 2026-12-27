@@ -261,6 +261,7 @@ export default function NoteEditor({
         allTags={allTags}
         onRemoveImage={handleRemoveImage}
         onRemoveFile={handleRemoveFile}
+        onAddToBoard={card ? undefined : () => onCardChange({ stage: 'todo' })}
       />
 
       {/* --- Pied --- */}

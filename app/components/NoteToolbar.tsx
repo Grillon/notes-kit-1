@@ -71,6 +71,8 @@ interface NoteToolbarProps {
   allTags: string[];
   onRemoveImage: (id: number) => void;
   onRemoveFile: (id: number) => void;
+  /** Absent si la note est déjà une carte. */
+  onAddToBoard?: () => void;
 }
 
 
@@ -89,6 +91,7 @@ export default function NoteToolbar({
   allTags,
   onRemoveImage,
   onRemoveFile,
+  onAddToBoard,
 }: NoteToolbarProps) {
   const [tab, setTab] = useState<keyof typeof TABS>('markdown');
   const [tag, setTag] = useState('');
@@ -135,6 +138,9 @@ export default function NoteToolbar({
             ))}
             <button title="Date du jour" onClick={() => insert(day())} className={action}>📅</button>
             <button title="Heure actuelle" onClick={() => insert(time())} className={action}>🕒</button>
+            {onAddToBoard && (
+              <button title="Ajouter au kanban" onClick={onAddToBoard} className={action}>+ 📋</button>
+            )}
           </div>
         )}
 
