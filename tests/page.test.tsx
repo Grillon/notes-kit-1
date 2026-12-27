@@ -108,6 +108,19 @@ describe('Page', () => {
     await waitFor(() => expect(input.value).toBe(''));
   });
 
+  it('ouvre la note visée par un lien [[Titre]], ou signale son absence', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    vi.mocked(storage.list).mockResolvedValue([
+      note('a', 'Index', 'Voir [[Été (2026)]] et [[Absente]]'),
+      note('b', 'Été (2026)', 'plage'),
+    ]);
+    render(<Page />);
+    fireEvent.click(await screen.findByRole('link', { name: 'Absente' }));
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('absente'));
+    fireEvent.click(screen.getByRole('link', { name: 'Été (2026)' }));
+    expect(await screen.findByDisplayValue('plage')).toBeTruthy();
+  });
+
   it('ne supprime une note que si on confirme', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<Page />);

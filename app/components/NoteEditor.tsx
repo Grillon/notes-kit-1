@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import 'highlight.js/styles/github-dark.css';
-import { extractTags, renderMarkdown } from '../lib/markdown-utils';
+import { extractTags, noteLinkTarget, renderMarkdown } from '../lib/markdown-utils';
 import type { Note, ImageData } from '../types';
 import type { FileData } from '../lib/storage';
 import { storage } from '../lib/storage';
@@ -16,6 +16,7 @@ type Props = {
   draft: Note | null;
   setDraft: React.Dispatch<React.SetStateAction<Note | null>>;
   deleteNote: () => void;
+  onOpenNote: (slug: string) => void;
   preview: boolean;
   setPreview: (b: boolean) => void;
   activeTab: 'edit' | 'preview';
@@ -33,6 +34,7 @@ export default function NoteEditor({
   draft,
   setDraft,
   deleteNote,
+  onOpenNote,
   preview,
   setPreview,
   activeTab,
@@ -129,6 +131,15 @@ const imageURLMap = useMemo(() => {
     await storage.removeFile(id);
     if (active?.id) setFiles(await storage.listFiles(active.id));
     setAllFiles(await storage.listAllFiles());
+  };
+
+  // === Liens [[Titre]] de l'aperçu ===
+  const handlePreviewClick = (e: React.MouseEvent) => {
+    const link = (e.target as Element).closest('a');
+    const target = noteLinkTarget(link?.getAttribute('href'));
+    if (target === null) return;
+    e.preventDefault();
+    onOpenNote(target);
   };
 
   if (!draft) return <div className="text-gray-500">Aucune note sélectionnée</div>;
@@ -236,6 +247,7 @@ const imageURLMap = useMemo(() => {
           className={`${
             activeTab === 'preview' ? 'block' : 'hidden'
           } md:block flex-1 p-3 bg-gray-800 rounded border border-gray-700 markdown-preview overflow-auto`}
+          onClick={handlePreviewClick}
         >
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkAttributes]}

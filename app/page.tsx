@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react';
 import { storage } from './lib/storage';
 import type { Note, ImageData, FileData } from './types';
-import { extractTags, renderMarkdown } from './lib/markdown-utils';
+import { extractTags, noteSlug } from './lib/markdown-utils';
 import { useVault } from './hooks/useVault';
 import Sidebar from './components/Sidebar';
 import NoteEditor from './components/NoteEditor';
@@ -114,6 +114,13 @@ export default function Page() {
     return [...tagSet].sort();
   }, [notes]);
 
+  // Lien [[Titre]] cliqué. Si plusieurs notes ont ce titre, la plus récente gagne.
+  const openNote = (slug: string) => {
+    const target = notes.find((n) => noteSlug(n.title) === slug);
+    if (target) setActive(target);
+    else alert(`Aucune note ne porte ce titre : ${slug}`);
+  };
+
   // Tag cliqué dans l'éditeur : montrer la liste filtrée, y compris sur mobile.
   const showSearch = (query: string) => {
     setSearch(query);
@@ -150,6 +157,7 @@ export default function Page() {
           draft={draft}
           setDraft={setDraft}
           deleteNote={deleteNote}
+          onOpenNote={openNote}
           preview={preview}
           setPreview={setPreview}
           activeTab={activeTab}
