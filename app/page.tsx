@@ -43,6 +43,7 @@ export default function Page() {
 
   // === Import / export clair ===
   const handleExport = async () => {
+    await flush();
     const blob = new Blob([await storage.export()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -68,6 +69,7 @@ export default function Page() {
   const handleExportEncrypted = async () => {
     const password = prompt("Mot de passe pour chiffrer l'export :");
     if (!password) return;
+    await flush();
     const raw = await storage.export();
     const data = JSON.parse(raw);
     const encrypted = await encryptVault(password, data);
@@ -128,6 +130,7 @@ export default function Page() {
         onSelect={setActive}
         onCreate={createNote}
         onExport={handleExport}
+        onBeforeExport={flush}
         onImport={handleImport}
         onExportEncrypted={handleExportEncrypted}
         onImportEncrypted={handleImportEncrypted}

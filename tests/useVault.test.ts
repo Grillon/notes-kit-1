@@ -105,6 +105,19 @@ describe('useVault', () => {
     expect(result.current.draft).toMatchObject({ id: 'a', content: 'modifié' });
   });
 
+  it.each([
+    ['la fermeture', () => window.dispatchEvent(new Event('pagehide'))],
+    ["le passage en arrière-plan", () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    }],
+  ])("enregistre sans attendre à %s de l'onglet", async (_, leave) => {
+    const { result } = await setup();
+    act(() => result.current.setDraft({ ...a, content: 'modifié' }));
+    await act(async () => leave());
+    expect(storage.update).toHaveBeenCalledWith('a', expect.objectContaining({ content: 'modifié' }));
+  });
+
   it('garde la saisie quand on reclique sur la note active', async () => {
     const { result } = await setup();
     act(() => result.current.setDraft({ ...a, content: 'modifié' }));

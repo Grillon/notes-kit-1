@@ -10,6 +10,7 @@ type Props = {
   onSelect: (n: Note) => void;
   onCreate: () => void;
   onExport: () => void;
+  onBeforeExport: () => Promise<void>;
   onImport: (f: File | null) => void;
   onExportEncrypted: () => void;
   onImportEncrypted: (f: File | null) => void;
@@ -28,6 +29,7 @@ export default function Sidebar({
   onSelect,
   onCreate,
   onExport,
+  onBeforeExport,
   onImport,
   onExportEncrypted,
   onImportEncrypted,
@@ -207,6 +209,7 @@ export default function Sidebar({
             if (!password) return;
 
             try {
+              await onBeforeExport();
               const raw = await storage.exportNote(n.id);
               const obj = JSON.parse(raw);
               const { encryptVault } = await import('../lib/crypto-pen');

@@ -35,6 +35,20 @@ export function useVault() {
     setNotes(await storage.list());
   }, []);
 
+  /* === Onglet fermé, rechargé ou mis en arrière-plan : ne pas attendre 600 ms === */
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void flush();
+    };
+    const onLeave = () => void flush();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onLeave);
+    };
+  }, [flush]);
+
   /* === Changement de note active === */
   const setActive = useCallback(
     (note: Note | null) => {
