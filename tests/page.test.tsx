@@ -52,6 +52,14 @@ describe('Page', () => {
     expect(screen.getByText('réunion').tagName).toBe('STRONG');
   });
 
+  it('affiche la version et le commit déployés', async () => {
+    vi.stubEnv('APP_VERSION', '1.2.3');
+    vi.stubEnv('APP_COMMIT', 'abc1234');
+    render(<Page />);
+    expect(await screen.findByText('Portable Notes v1.2.3 · abc1234')).toBeTruthy();
+    vi.unstubAllEnvs();
+  });
+
   it('liste les tags de toutes les notes', async () => {
     render(<Page />);
     await screen.findByText('Travail');

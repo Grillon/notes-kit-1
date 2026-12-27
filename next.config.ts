@@ -1,5 +1,18 @@
+import { execSync } from "node:child_process";
 import type { NextConfig } from "next";
 import withPWAInit from "next-pwa";
+import pkg from "./package.json";
+
+/** Commit court du build, vide hors d'un dépôt git. */
+function gitCommit() {
+  try {
+    return execSync("git rev-parse --short=7 HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    return "";
+  }
+}
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -51,6 +64,8 @@ const nextConfig: NextConfig = {
   output: "export",
   images: { unoptimized: true },
   trailingSlash: true,
+  // Affichés dans la Sidebar pour savoir quelle version est déployée.
+  env: { APP_VERSION: pkg.version, APP_COMMIT: gitCommit() },
 };
 
 export default withPWA(nextConfig);

@@ -77,6 +77,12 @@ export default function Sidebar({
           ${menuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
         `}
       >
+        {/* --- Version déployée --- */}
+        <div className="text-xs text-gray-400">
+          Portable Notes v{process.env.APP_VERSION}
+          {process.env.APP_COMMIT && ` · ${process.env.APP_COMMIT}`}
+        </div>
+
         {/* --- Tabs (notes/tags) --- */}
         <div className="flex gap-2 mb-2">
           <button
