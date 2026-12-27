@@ -141,7 +141,7 @@ export default function ExportDialog({ notes, folders, tags, initialNote, onExpo
           </div>
         )}
         <p className="text-xs text-gray-400">
-          {selected.length} note{selected.length > 1 ? 's' : ''}, avec leurs images et fichiers. La
+          {selected.length} note{selected.length > 1 ? 's' : ''}, images et fichiers compris. La
           corbeille n’est jamais exportée.
         </p>
 

@@ -29,10 +29,10 @@ const FORMATS: { label: string; title: string; format: Format; className?: strin
   { label: '🔗 Lien', title: 'Lien web', format: 'link' },
 ];
 const TABS = {
-  markdown: '📝 Markdown',
-  links: '🏷️ Tags et liens',
-  images: '🖼️ Images',
-  files: '📎 Fichiers',
+  markdown: ['📝', 'Markdown'],
+  links: ['🏷️', 'Tags et liens'],
+  images: ['🖼️', 'Images'],
+  files: ['📎', 'Fichiers'],
 };
 const SIZES = [
   ['', 'Taille réelle'],
@@ -101,16 +101,18 @@ export default function NoteToolbar({
   return (
     <div className="bg-gray-800/95 backdrop-blur-sm rounded-lg p-2 mb-3 sticky top-0 z-10 shadow-md h-52 flex flex-col">
       {/* === Onglets === */}
-      <div className="flex shrink-0 gap-2 mb-2 border-b border-gray-700 overflow-x-auto">
+      <div className="flex shrink-0 sm:gap-2 mb-2 border-b border-gray-700">
         {(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`px-3 py-1 rounded-t text-sm font-medium whitespace-nowrap ${
+            className={`px-2 sm:px-3 py-1 rounded-t text-sm font-medium whitespace-nowrap ${
               tab === t ? 'bg-gray-900 text-blue-400' : 'text-gray-400 hover:text-blue-300'
             }`}
           >
-            {TABS[t]}
+            {/* Sur mobile, les quatre onglets tiennent sans les icônes. */}
+            <span className="hidden sm:inline">{TABS[t][0]} </span>
+            {TABS[t][1]}
           </button>
         ))}
       </div>

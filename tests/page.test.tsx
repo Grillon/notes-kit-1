@@ -179,7 +179,7 @@ describe('Page', () => {
     render(<Page />);
     const text = await screen.findByDisplayValue<HTMLTextAreaElement>('pommes');
     text.setSelectionRange(6, 6);
-    fireEvent.click(screen.getByText('🏷️ Tags et liens'));
+    fireEvent.click(screen.getByRole('button', { name: /Tags et liens/ }));
     fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'à faire' } });
     fireEvent.click(screen.getByText('+ Tag'));
     expect(text.value).toBe("pommes #'à faire'");
