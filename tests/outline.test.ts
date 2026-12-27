@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { citedBy, outline, type Branch } from '../app/lib/outline';
+import { around, citedBy, neighbours, outline, type Branch } from '../app/lib/outline';
 import type { Note } from '../app/types';
 
 /** Forme courte : « titre(enfant,enfant) », @ devant un lien. */
@@ -36,4 +36,30 @@ it('citedBy trouve les notes qui citent, préfixe [K] compris, sans la note mêm
   const n = (id: string, title: string, content: string): Note => ({ id, title, content, createdAt: '', updatedAt: '' });
   const notes = [n('a', 'Ma Note', '[[Ma Note]]'), n('b', 'B', 'x [[ma note]]'), n('c', 'C', '[[[K] Ma Note]]'), n('d', 'D', '`[[Ma Note]]`')];
   expect(citedBy(notes, 'a').map((x) => x.id)).toEqual(['b', 'c']);
+});
+
+it('neighbours réunit les liens dans les deux sens, sans doublon ni la note même', () => {
+  const n = (id: string, content: string): Note => ({ id, title: id, content, createdAt: '', updatedAt: '' });
+  const a = n('a', '[[b]] [[b]] [[a]] [[c]] [[Rien]] [[rien]]');
+  const notes = [a, n('b', ''), n('c', '[[a]]'), n('d', '[[a]]'), n('e', '[[b]]')];
+  expect(neighbours(notes, a).map((x) => [x.title, x.way, !!x.note])).toEqual([
+    ['b', 'out', true],
+    ['c', 'both', true],
+    ['Rien', 'out', false],
+    ['d', 'in', true],
+  ]);
+});
+
+it.each([290, 420, 640])('around ne superpose aucune note sur %i px', (width) => {
+  const box = { w: Math.min(150, (width - 32) / 3), h: 48 };
+  for (let n = 1; n <= 40; n++) {
+    const all = [{ x: 0, y: 0 }, ...around(n, width, box)];
+    expect(all).toHaveLength(n + 1);
+    all.forEach((a, i) => {
+      expect(Math.abs(a.x) + box.w / 2).toBeLessThanOrEqual(width / 2 + 0.01);
+      for (const b of all.slice(i + 1)) {
+        expect(Math.abs(a.x - b.x) >= box.w || Math.abs(a.y - b.y) >= box.h).toBe(true);
+      }
+    });
+  }
 });

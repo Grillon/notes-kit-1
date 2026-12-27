@@ -28,7 +28,8 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 | 💾 Stockage local | Sauvegarde automatique dans IndexedDB (Dexie.js) |
 | 📝 Éditeur Markdown | Tout est dans la barre d’outils : titres, listes, tâches, code, tableaux, date et heure, tags, liens, images |
 | 🔗 Liens entre notes | `[[Titre]]` ouvre la note ; le bouton ←, le Retour du navigateur ou le geste du téléphone ramène à la précédente |
-| 🧠 Mindmap | Titres, listes et liens d’une note en branches, avec les notes qui la citent |
+| 📑 Index | Titres, listes et liens d’une note en branches |
+| 🧠 Mindmap | Une note au centre, les notes qu’elle cite et celles qui la citent autour |
 | 📋 Kanban | À faire, En cours, En attente, Fait. Une carte est une note avec une étape et une priorité ; cocher une prochaine étape la date et la range dans les étapes effectuées |
 | 🗂️ Rangement | Dossiers, notes épinglées, tri, tags, recherche |
 | 🗑️ Corbeille | Une note supprimée se restaure ; la corbeille ne se vide jamais seule et n’est jamais exportée |
@@ -130,7 +131,7 @@ Tout le chiffrement et le déchiffrement s’effectuent dans ton navigateur.
 | **v1.0** | Vault organisé : dossiers, corbeille, exports sélectifs, échange par PairDrop | ✅ terminé |
 | **v1.1** | Kanban : cartes liées aux notes | ✅ terminé |
 | **v1.2** | Kanban vertical sur mobile, avec glisser au doigt | ✅ terminé |
-| **v1.3** | Saisie continue, retour à la note précédente, mindmap d’une note | ✅ en cours |
+| **v1.3** | Saisie continue, retour à la note précédente, index et mindmap d’une note | ✅ en cours |
 | **v2.0** | Version **locale WebAssembly** (moteur et base embarqués, sans JS)      | 💡 objectif à moyen terme |
 | **v3.0** | Synchronisation optionnelle entre vaults (pair-à-pair, chiffrée)        | 🚀 vision finale          |
 

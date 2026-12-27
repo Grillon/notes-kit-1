@@ -474,11 +474,11 @@ describe('retour et mindmap', () => {
     expect(await screen.findByRole('heading', { name: 'Kanban' })).toBeTruthy();
   });
 
-  it('la mindmap montre le plan de la note et ouvre les notes liées', async () => {
+  it("l'index montre le plan de la note et ouvre les notes liées", async () => {
     render(<Page />);
     await screen.findByDisplayValue('Courses');
-    fireEvent.click(screen.getByText('🧠 Mindmap'));
-    const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
+    fireEvent.click(screen.getByText('📑 Index'));
+    const map = () => within(screen.getByRole('group', { name: 'Index de la note' }));
     for (const label of ['Courses', 'Marché', 'pommes', 'Citée par']) {
       expect(map().getByText(label)).toBeTruthy();
     }
@@ -486,6 +486,19 @@ describe('retour et mindmap', () => {
     fireEvent.click(map().getAllByText('Travail')[0]);
     await screen.findByDisplayValue('Travail');
     expect(map().getAllByText('Courses')).toHaveLength(2); // son lien, et la note qui la cite
+  });
+
+  it('la mindmap relie la note à ses voisines et se recentre au clic', async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
+    expect(map().queryByText('Marché')).toBeNull();
+    expect(map().getByText('Absente').closest('button')).toBeNull();
+    fireEvent.click(map().getByTitle('Travail — Se citent mutuellement'));
+    await screen.findByDisplayValue('Travail');
+    expect(map().getByTitle('Courses — Se citent mutuellement')).toBeTruthy();
+    expect(map().queryByText('Absente')).toBeNull();
   });
 
   it('Entrée poursuit la liste, Maj+Entrée non', async () => {
