@@ -73,6 +73,8 @@ interface NoteToolbarProps {
   onRemoveFile: (id: number) => void;
   /** Absent si la note est déjà une carte. */
   onAddToBoard?: () => void;
+  /** Absent si la note est déjà au planning. */
+  onAddToPlan?: () => void;
 }
 
 
@@ -92,6 +94,7 @@ export default function NoteToolbar({
   onRemoveImage,
   onRemoveFile,
   onAddToBoard,
+  onAddToPlan,
 }: NoteToolbarProps) {
   const [tab, setTab] = useState<keyof typeof TABS>('markdown');
   const [tag, setTag] = useState('');
@@ -140,6 +143,9 @@ export default function NoteToolbar({
             <button title="Heure actuelle" onClick={() => insert(time())} className={action}>🕒</button>
             {onAddToBoard && (
               <button title="Ajouter au kanban" onClick={onAddToBoard} className={action}>+ 📋</button>
+            )}
+            {onAddToPlan && (
+              <button title="Ajouter au planning, au trimestre en cours" onClick={onAddToPlan} className={action}>+ 🎯</button>
             )}
           </div>
         )}

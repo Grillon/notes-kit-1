@@ -6,6 +6,7 @@ import type { Version } from './lib/diff';
 import type { Note, ImageData, FileData, Stage } from './types';
 import { extractTags, findNote } from './lib/markdown-utils';
 import { CARD_TEMPLATE, stageOf } from './lib/kanban';
+import { GOAL_TEMPLATE, planOf } from './lib/plan';
 import { inFolder, listFolders } from './lib/organize';
 import type { PenContainerV1 } from './lib/crypto-pen';
 import { useNoteHistory, type View } from './hooks/useNoteHistory';
@@ -39,6 +40,7 @@ export default function Page() {
     skipped: number;
   } | null>(null);
   const settling = useRef(false);
+  const [planYear, setPlanYear] = useState(() => new Date().getFullYear());
 
   const [boardOpen, setBoardOpen] = useState(false);
 
@@ -83,6 +85,11 @@ export default function Page() {
     history.push({ note: active?.id ?? null, board: true });
     setBoardOpen(true);
   };
+  const createGoal = async (plan: string, title: string) => {
+    await flush();
+    await storage.create(folder || undefined, { title, plan, content: GOAL_TEMPLATE });
+    await refresh();
+  };
   const createCard = async (stage: Stage, title: string) => {
     await flush();
     await storage.create(folder || undefined, {
@@ -106,7 +113,7 @@ export default function Page() {
     await refresh();
     // Pas de note de remplacement : un second clic la supprimerait à son tour.
     setActive(null);
-    const board = !!stageOf(current?.stage);
+    const board = !!(stageOf(current?.stage) || planOf(current?.plan));
     history.replace({ note: null, board });
     setBoardOpen(board);
   };
@@ -274,7 +281,10 @@ export default function Page() {
             setFolder={setFolder}
             onOpen={open}
             onCreate={createCard}
-            onMove={(id, stage) => changeCard(id, { stage })}
+            onCreateGoal={createGoal}
+            onMove={changeCard}
+            year={planYear}
+            setYear={setPlanYear}
           />
         )}
         {/* Masqué, pas retiré : la vue choisie est gardée. */}
@@ -285,6 +295,7 @@ export default function Page() {
             setDraft={setDraft}
             deleteNote={trashNote}
             card={stageOf(current?.stage) ? current! : null}
+            goal={planOf(current?.plan) ? current! : null}
             onCardChange={(patch) => active && changeCard(active.id, patch)}
             onShowBoard={showBoard}
             folder={current?.folder ?? ''}

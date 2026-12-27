@@ -25,20 +25,24 @@ const CODE_OR_LINK = /(```[\s\S]*?```|`[^`\n]*`)|\[\[(.+?)\]\]/g;
 export const wikiLinks = (text: string): string[] =>
   [...text.matchAll(CODE_OR_LINK)].flatMap(([, , name]) => name ?? []);
 
+/** Préfixe d'une carte ou d'un objectif, recopié depuis la liste : [P27][K] */
+const PREFIX = /^((?:\[(?:K|P\d\d)\])+)[\s-]+/i;
+
 /** Remplace les liens vers le titre `from` (forme noteSlug) par des liens vers `to`. */
 export const renameLinks = (text: string, from: string, to: string): string =>
   text.replace(CODE_OR_LINK, (match, code, name) => {
     if (code) return match;
-    const slug = noteSlug(name);
-    if (slug === from) return `[[${to}]]`;
-    return slug === `[k]-${from}` ? `[[[K] ${to}]]` : match;
+    if (noteSlug(name) === from) return `[[${to}]]`;
+    const prefix = name.trim().match(PREFIX);
+    return prefix && noteSlug(name.trim().slice(prefix[0].length)) === from
+      ? `[[${prefix[1]} ${to}]]`
+      : match;
   });
 
 /** Note visée par un lien. Si plusieurs ont ce titre, la première de la liste gagne. */
 export function findNote(notes: Note[], slug: string): Note | undefined {
   const find = (s: string) => notes.find((n) => noteSlug(n.title) === s);
-  // [[[K] Titre]] : préfixe recopié depuis la liste.
-  return find(slug) ?? find(slug.replace(/^\[k\]-/, ''));
+  return find(slug) ?? find(slug.replace(PREFIX, ''));
 }
 
 /** Pour chaque ligne : appartient-elle à un bloc de code ? */
