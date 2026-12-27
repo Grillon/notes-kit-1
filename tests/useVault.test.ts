@@ -25,6 +25,7 @@ const setup = async () => {
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {
+  localStorage.clear();
   vi.useFakeTimers();
   vi.mocked(storage.list).mockReset().mockResolvedValue([a, b]);
   vi.mocked(storage.update).mockReset().mockResolvedValue(undefined);
@@ -116,6 +117,26 @@ describe('useVault', () => {
     act(() => result.current.setDraft({ ...a, content: 'modifié' }));
     await act(async () => leave());
     expect(storage.update).toHaveBeenCalledWith('a', expect.objectContaining({ content: 'modifié' }));
+  });
+
+  it("récupère à l'ouverture une saisie que la fermeture a interrompue", async () => {
+    vi.mocked(storage.update).mockReturnValue(new Promise(() => {})); // écriture abandonnée
+    const first = await setup();
+    act(() => first.result.current.setDraft({ ...a, content: 'modifié #t' }));
+    await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+    first.unmount();
+
+    vi.mocked(storage.update).mockReset().mockResolvedValue(undefined);
+    await setup();
+    expect(storage.update).toHaveBeenCalledWith('a', { title: a.title, content: 'modifié #t', tags: ['t'] });
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("n'écrase pas une version plus récente avec la copie de secours", async () => {
+    localStorage.setItem('portable-notes-rescue:a', JSON.stringify({ title: '', content: 'vieux', at: '2024-01-01T00:00:00.000Z' }));
+    await setup();
+    expect(storage.update).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
   });
 
   it('garde la saisie quand on reclique sur la note active', async () => {
