@@ -1,3 +1,6 @@
+export type Stage = 'todo' | 'doing' | 'waiting' | 'done';
+export type Priority = 'low' | 'normal' | 'high';
+
 export interface Note {
   id: string;
   title: string;
@@ -10,6 +13,10 @@ export interface Note {
   folder?: string;
   pinned?: boolean;
   deletedAt?: string; // présent : la note est à la corbeille
+  // Kanban : une note qui a une étape est une carte. null : retirée du tableau,
+  // ce qu'un export doit transmettre. Les modifier change updatedAt.
+  stage?: Stage | null;
+  priority?: Priority;
 }
 
 export interface ImageData {

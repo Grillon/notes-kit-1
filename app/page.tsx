@@ -2,12 +2,15 @@
 'use client';
 import { useState, useMemo } from 'react';
 import { storage, type ImportResult } from './lib/storage';
-import type { Note, ImageData, FileData } from './types';
+import type { Note, ImageData, FileData, Stage } from './types';
 import { extractTags, noteSlug } from './lib/markdown-utils';
-import { listFolders } from './lib/organize';
+import { CARD_TEMPLATE, stageOf } from './lib/kanban';
+import { inFolder, listFolders } from './lib/organize';
 import type { PenContainerV1 } from './lib/crypto-pen';
 import { useVault } from './hooks/useVault';
 import Sidebar, { type SidebarView } from './components/Sidebar';
+import Board from './components/Board';
+import type { CardPatch } from './components/CardSheet';
 import NoteEditor from './components/NoteEditor';
 import ExportDialog from './components/ExportDialog';
 import PasswordDialog from './components/PasswordDialog';
@@ -25,6 +28,14 @@ export default function Page() {
   const [exporting, setExporting] = useState<{ note: string | null } | null>(null);
   const [locked, setLocked] = useState<PenContainerV1 | null>(null); // fichier à déchiffrer
 
+  const [boardOpen, setBoardOpen] = useState(false);
+
+  /** Ouvre une note, en quittant le kanban s'il est affiché. */
+  const open = (n: Note | null) => {
+    setActive(n);
+    setBoardOpen(false);
+  };
+
   /** Montre la liste entière, pour ne pas masquer ce qui vient d'arriver. */
   const showAll = () => {
     setSearch('');
@@ -39,21 +50,45 @@ export default function Page() {
     await refresh();
     setSearch('');
     setSidebarView('notes');
-    setActive(n);
+    open(n);
   };
+
+  // === Kanban ===
+  const showBoard = async () => {
+    await flush(); // le titre en cours de saisie figure sur la carte
+    setBoardOpen(true);
+  };
+  const createCard = async (stage: Stage, title: string) => {
+    await flush();
+    await storage.create(folder || undefined, {
+      title,
+      stage,
+      priority: 'normal',
+      content: CARD_TEMPLATE,
+    });
+    await refresh();
+  };
+  const changeCard = async (id: string, patch: CardPatch) => {
+    await flush();
+    await storage.update(id, patch);
+    await refresh();
+  };
+
   const trashNote = async () => {
     if (!active) return;
     await flush();
     await storage.organize(active.id, { deletedAt: new Date().toISOString() });
     await refresh();
-    setActive(filtered.find((n) => n.id !== active.id) ?? null);
+    // Pas de note de remplacement : un second clic la supprimerait à son tour.
+    setActive(null);
+    if (stageOf(current?.stage)) setBoardOpen(true);
   };
   const restoreNote = async (n: Note) => {
     await flush();
     await storage.organize(n.id, { deletedAt: undefined });
     const all = await refresh();
     showAll();
-    setActive(all.find((x) => x.id === n.id) ?? null);
+    open(all.find((x) => x.id === n.id) ?? null);
   };
   const deleteForever = async (doomed: Note[], question: string) => {
     if (!confirm(`${question} Cette action est irréversible.`)) return;
@@ -95,7 +130,7 @@ export default function Page() {
     }
     const all = await refresh();
     showAll();
-    setActive(all[0] ?? null);
+    open(all[0] ?? null);
     alert(
       `Import réussi : ${result.added} ajoutée(s), ${result.updated} mise(s) à jour, ` +
         `${result.restored} sortie(s) de la corbeille, ${result.unchanged} déjà à jour.`
@@ -127,8 +162,10 @@ export default function Page() {
 
   // Lien [[Titre]] cliqué. Si plusieurs notes ont ce titre, la plus récente gagne.
   const openNote = (slug: string) => {
-    const target = notes.find((n) => noteSlug(n.title) === slug);
-    if (target) setActive(target);
+    const find = (s: string) => notes.find((n) => noteSlug(n.title) === s);
+    // [[[K] Titre]] : préfixe recopié depuis la liste.
+    const target = find(slug) ?? find(slug.replace(/^\[k\]-/, ''));
+    if (target) open(target);
     else alert(`Aucune note ne porte ce titre : ${slug}`);
   };
 
@@ -139,6 +176,9 @@ export default function Page() {
     setMenuOpen(true);
   };
 
+  // Rangement à jour : active et draft datent de l'ouverture de la note.
+  const current = notes.find((n) => n.id === active?.id);
+
   return (
     <main className="flex min-h-screen bg-gray-900 text-gray-100 overflow-hidden">
       {/* Panneau gauche */}
@@ -146,7 +186,7 @@ export default function Page() {
         notes={filtered}
         trash={trash}
         active={active}
-        onSelect={setActive}
+        onSelect={open}
         onCreate={createNote}
         onExport={(id) => setExporting({ note: id ?? null })}
         onImport={importFile}
@@ -171,29 +211,48 @@ export default function Page() {
         allTags={allTags}
         sidebarView={sidebarView}
         setSidebarView={setSidebarView}
+        boardOpen={boardOpen}
+        onShowBoard={showBoard}
         menuOpen={menuOpen}
         setMenuOpen={setMenuOpen}
       />
 
       {/* Éditeur principal */}
       <section className="flex-1 min-w-0 p-6 mx-auto w-full max-w-none">
-        <NoteEditor
-          active={active}
-          draft={draft}
-          setDraft={setDraft}
-          deleteNote={trashNote}
-          folder={notes.find((n) => n.id === active?.id)?.folder ?? ''}
-          folders={folders}
-          onMove={(to) => active && moveNote(active.id, to)}
-          noteTitles={noteTitles}
-          allTags={allTags}
-          onOpenNote={openNote}
-          setSearch={showSearch}
-          setImages={setImages}
-          images={images}
-          files={files}
-          setFiles={setFiles}
-        />
+        {boardOpen && (
+          <Board
+            notes={inFolder(notes, folder)}
+            folders={folders}
+            folder={folder}
+            setFolder={setFolder}
+            onOpen={open}
+            onCreate={createCard}
+            onMove={(id, stage) => changeCard(id, { stage })}
+          />
+        )}
+        {/* Masqué, pas retiré : la vue choisie est gardée. */}
+        <div hidden={boardOpen}>
+          <NoteEditor
+            active={active}
+            draft={draft}
+            setDraft={setDraft}
+            deleteNote={trashNote}
+            card={stageOf(current?.stage) ? current! : null}
+            onCardChange={(patch) => active && changeCard(active.id, patch)}
+            onShowBoard={showBoard}
+            folder={current?.folder ?? ''}
+            folders={folders}
+            onMove={(to) => active && moveNote(active.id, to)}
+            noteTitles={noteTitles}
+            allTags={allTags}
+            onOpenNote={openNote}
+            setSearch={showSearch}
+            setImages={setImages}
+            images={images}
+            files={files}
+            setFiles={setFiles}
+          />
+        </div>
       </section>
 
       {exporting && (

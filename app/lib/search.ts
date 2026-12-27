@@ -1,4 +1,5 @@
 import type { Note } from '../types';
+import { noteLabel } from './kanban';
 import { extractTags } from './markdown-utils';
 
 /**
@@ -11,7 +12,7 @@ export function searchNotes(notes: Note[], query: string): Note[] {
   const q = query.trim().toLowerCase();
   if (!q) return notes;
 
-  const hasText = (n: Note) => `${n.title} ${n.content}`.toLowerCase().includes(q);
+  const hasText = (n: Note) => `${n.title && noteLabel(n)} ${n.content}`.toLowerCase().includes(q);
   const tag = q.startsWith('#') ? q.slice(1).replace(/^'|'$/g, '').trim() : '';
   if (!tag) return notes.filter(hasText);
 
