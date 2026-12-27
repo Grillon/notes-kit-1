@@ -82,15 +82,23 @@ export default function ExportDialog({ notes, folders, tags, initialNote, onExpo
         if (err.name !== 'AbortError') setError("L'appareil a refusé ce partage. Utilisez PairDrop.");
       });
     return (
-      <Modal title="Export terminé" onClose={onClose}>
+      <Modal title="Fichier prêt à envoyer" onClose={onClose}>
         <p>
           <strong className="break-all">{done.name}</strong> est dans vos téléchargements.
         </p>
+        <p className="text-sm">Pour l&apos;envoyer à un autre appareil avec PairDrop :</p>
+        <ol className="list-decimal pl-5 space-y-1 text-sm text-gray-400">
+          <li>Ouvrez PairDrop sur les deux appareils.</li>
+          <li>Cliquez sur l&apos;icône de l&apos;autre appareil et choisissez le fichier.</li>
+          <li>Sur l&apos;autre appareil, acceptez, puis importez le fichier reçu.</li>
+        </ol>
         <p className="text-sm text-gray-400">
-          Pour le transmettre, ouvrez PairDrop sur les deux appareils et déposez-y le fichier.
+          Rien n&apos;arrive ? Un VPN peut bloquer l&apos;envoi : coupez-le le temps du transfert.
+        </p>
+        <p className="text-sm text-gray-400">
           {plain
-            ? ' Attention : il est lisible par toute personne qui le reçoit.'
-            : ' Donnez le mot de passe par un autre moyen.'}
+            ? 'Attention : ce fichier est lisible par toute personne qui le reçoit.'
+            : 'Donnez le mot de passe par un autre moyen.'}
         </p>
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         <div className="flex flex-wrap gap-2">
