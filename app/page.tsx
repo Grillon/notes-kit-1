@@ -17,8 +17,6 @@ export default function Page() {
     useVault();
 
   const [images, setImages] = useState<ImageData[]>([]);
-  const [preview, setPreview] = useState(false);
-  const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarView, setSidebarView] = useState<'notes' | 'tags'>('notes');
   const [files, setFiles] = useState<FileData[]>([]);
@@ -155,10 +153,6 @@ export default function Page() {
           setDraft={setDraft}
           deleteNote={deleteNote}
           onOpenNote={openNote}
-          preview={preview}
-          setPreview={setPreview}
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
           setSearch={showSearch}
           setImages={setImages}
           images={images}

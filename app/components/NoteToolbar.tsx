@@ -10,7 +10,8 @@ interface NoteToolbarProps {
   allImages?: ImageData[];
   allFiles?: FileData[];
   imageURLs: Map<number, string>;
-  fileURLs: Map<number, string>;
+  imageDownloads: Map<number, string>;
+  fileDownloads: Map<number, string>;
   onAddImage: (file: File) => void;
   onAddFile: (file: File) => void;
   onInsertText: (snippet: string) => void;
@@ -25,7 +26,8 @@ export default function NoteToolbar({
   allImages,
   allFiles,
   imageURLs,
-  fileURLs,
+  imageDownloads,
+  fileDownloads,
   onAddImage,
   onAddFile,
   onInsertText,
@@ -95,7 +97,10 @@ export default function NoteToolbar({
           type="file"
           accept="image/*"
           className="hidden"
-          onChange={(e) => e.target.files?.[0] && onAddImage(e.target.files[0])}
+          onChange={(e) => {
+            if (e.target.files?.[0]) onAddImage(e.target.files[0]);
+            e.target.value = ''; // permet de rechoisir le même fichier
+          }}
         />
       </label>
 
@@ -137,7 +142,7 @@ export default function NoteToolbar({
               </button>
               <a
                 title="Télécharger"
-                href={blobUrl}
+                href={imageDownloads.get(img.id!)}
                 download={img.name || `image-${img.id}`}
                 className="text-xs bg-green-600 px-2 py-0.5 rounded hover:bg-green-500"
               >
@@ -176,16 +181,17 @@ export default function NoteToolbar({
                 <input
                   type="file"
                   className="hidden"
-                  onChange={(e) =>
-                    e.target.files?.[0] && onAddFile(e.target.files[0])
-                  }
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) onAddFile(e.target.files[0]);
+                    e.target.value = '';
+                  }}
                 />
               </label>
             </div>
 
             <div className="flex flex-wrap gap-3">
               {(showAll ? allFiles ?? [] : files).map((f) => {
-                const blobUrl = fileURLs.get(f.id!);
+                const blobUrl = fileDownloads.get(f.id!);
                 return (
                   <div
                     key={f.id}
