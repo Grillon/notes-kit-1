@@ -129,7 +129,10 @@ export default function Sidebar({
               type="file"
               accept="application/json"
               className="hidden"
-              onChange={(e) => onImport(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                onImport(e.target.files?.[0] ?? null);
+                e.target.value = ''; // permet de rechoisir le même fichier
+              }}
             />
           </label>
         </div>
@@ -148,7 +151,10 @@ export default function Sidebar({
               type="file"
               accept="application/pen+json,application/json"
               className="hidden"
-              onChange={(e) => onImportEncrypted(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                onImportEncrypted(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
             />
           </label>
         </div>

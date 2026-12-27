@@ -97,7 +97,10 @@ export default function NoteToolbar({
           type="file"
           accept="image/*"
           className="hidden"
-          onChange={(e) => e.target.files?.[0] && onAddImage(e.target.files[0])}
+          onChange={(e) => {
+            if (e.target.files?.[0]) onAddImage(e.target.files[0]);
+            e.target.value = ''; // permet de rechoisir le même fichier
+          }}
         />
       </label>
 
@@ -178,9 +181,10 @@ export default function NoteToolbar({
                 <input
                   type="file"
                   className="hidden"
-                  onChange={(e) =>
-                    e.target.files?.[0] && onAddFile(e.target.files[0])
-                  }
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) onAddFile(e.target.files[0]);
+                    e.target.value = '';
+                  }}
                 />
               </label>
             </div>
