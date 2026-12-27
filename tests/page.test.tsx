@@ -394,6 +394,16 @@ describe('Kanban', () => {
     expect(screen.getByText('Aucune note sélectionnée')).toBeTruthy();
   });
 
+  it("ajoute la note ouverte au kanban depuis la barre d'outils, sauf si elle y est déjà", async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    fireEvent.click(screen.getByTitle('Ajouter au kanban'));
+    await waitFor(() => expect(storage.update).toHaveBeenCalledWith('a', { stage: 'todo' }));
+    fireEvent.click(screen.getByText('[K] Peindre'));
+    await screen.findByDisplayValue('Peindre');
+    expect(screen.queryByTitle('Ajouter au kanban')).toBeNull();
+  });
+
   it('ajoute une note existante sans toucher à son texte', async () => {
     render(<Page />);
     await openBoard();
