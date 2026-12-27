@@ -1,14 +1,14 @@
 import { visit } from 'unist-util-visit';
 import type { Parent } from 'unist'
-import type { Literal } from 'mdast';
+import type { Image, Literal, Root } from 'mdast';
 
 /**
  * Gère les attributs d'image :
  *  - ![alt](src){width=200px height=100px align=center float=right}
  */
 export function remarkAttributes() {
-  return (tree: any) => {
-      visit(tree, (node: any, index?: number, parent?: Parent) => {
+  return (tree: Root) => {
+      visit(tree, 'image', (node: Image, index?: number, parent?: Parent) => {
 
       if (!parent || !Array.isArray(parent.children)) return;
 

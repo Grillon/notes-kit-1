@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -9,6 +9,7 @@ import type { Note, ImageData } from '../types';
 import type { FileData } from '../lib/storage';
 import { storage } from '../lib/storage';
 import { remarkAttributes } from '../lib/remarkAttributes';
+import { useObjectURLs } from '../hooks/useObjectURLs';
 import NoteToolbar from './NoteToolbar';
 
 type Props = {
@@ -21,7 +22,6 @@ type Props = {
   setPreview: (b: boolean) => void;
   activeTab: 'edit' | 'preview';
   setActiveTab: (v: 'edit' | 'preview') => void;
-  search: string;
   setSearch: (s: string) => void;
   images: ImageData[];
   setImages: (imgs: ImageData[]) => void;
@@ -39,7 +39,6 @@ export default function NoteEditor({
   setPreview,
   activeTab,
   setActiveTab,
-  search,
   setSearch,
   images,
   setImages,
@@ -52,45 +51,30 @@ export default function NoteEditor({
 
   // Charger images et fichiers liés
   useEffect(() => {
+    let current = true; // faux dès qu'on change de note : résultat périmé
     (async () => {
-      if (active?.id) {
-        const imgs = await storage.listImages(active.id);
-        const fls = await storage.listFiles(active.id);
-        setAllFiles(await storage.listAllFiles());
-        setAllImages(await storage.listAllImages());
-        setImages(imgs);
-        setFiles(fls);
-      } else {
-        setImages([]);
-        setFiles([]);
-      }
+      const [imgs, fls, everyImage, everyFile] = active?.id
+        ? await Promise.all([
+            storage.listImages(active.id),
+            storage.listFiles(active.id),
+            storage.listAllImages(),
+            storage.listAllFiles(),
+          ])
+        : [[], [], [], []];
+      if (!current) return;
+      setImages(imgs);
+      setFiles(fls);
+      setAllImages(everyImage);
+      setAllFiles(everyFile);
     })();
+    return () => {
+      current = false;
+    };
   }, [active, setImages, setFiles]);
 
-
-  // Maps locales d’URL
-  // Map d'URL pour affichage local (toutes les images connues)
-const imageURLMap = useMemo(() => {
-  const imgs = [...images, ...allImages]; // fusionne les deux sources
-  const entries = imgs
-    .filter((img) => img.id != null)
-    .map((img) => [String(img.id), URL.createObjectURL(img.data)] as const);
-  return new Map(entries);
-}, [images, allImages]);
-
-  useEffect(() => () => imageURLMap.forEach((u) => URL.revokeObjectURL(u)), [imageURLMap]);
-
-  const fileURLMap = useMemo(() => {
-    const entries = files
-      .filter((f) => f.id != null)
-      .map((f) => [String(f.id), URL.createObjectURL(f.data)] as const);
-    return new Map(entries);
-  }, [files]);
-  useEffect(() => () => fileURLMap.forEach((u) => URL.revokeObjectURL(u)), [fileURLMap]);
-  useEffect(() => {
-  return () => allFiles.forEach((f) => URL.revokeObjectURL(URL.createObjectURL(f.data)));
-}, [allFiles]);
-
+  // Toutes les pièces connues : une note peut citer celles d'une autre.
+  const imageURLs = useObjectURLs(allImages);
+  const fileURLs = useObjectURLs(allFiles);
 
   // === Insertion au curseur ===
   const insertAtCursor = (snippet: string) => {
@@ -156,12 +140,13 @@ const imageURLMap = useMemo(() => {
 
       {/* === Toolbar === */}
       <NoteToolbar
-        activeId={active?.id ?? ''}
         key={active?.id}
         images={images}
         files={files}
         allImages={allImages}
         allFiles={allFiles}
+        imageURLs={imageURLs}
+        fileURLs={fileURLs}
         onAddImage={handleAddImage}
         onAddFile={handleAddFile}
         onInsertText={insertAtCursor} // insertion au curseur
@@ -253,29 +238,12 @@ const imageURLMap = useMemo(() => {
             remarkPlugins={[remarkGfm, remarkAttributes]}
             rehypePlugins={[rehypeHighlight]}
             urlTransform={(src) => {
-  const s = typeof src === 'string' ? src.trim() : '';
-  if (!s) return null;
-
-  if (s.startsWith('image:')) {
-    const id = s.slice('image:'.length);
-    return imageURLMap.get(id) || null;
-  }
-
-  if (s.startsWith('file:')) {
-    const id = s.slice('file:'.length);
-    // ✅ essaie d'abord dans le mémo actif
-    let resolved = fileURLMap.get(id);
-    if (!resolved) {
-      // ✅ sinon essaie dans tous les fichiers connus
-      const found = allFiles.find((f) => String(f.id) === id);
-      if (found) resolved = URL.createObjectURL(found.data);
-    }
-    return resolved || null;
-  }
-
-  return s;
-}}
-
+              const s = src.trim();
+              if (!s) return null;
+              if (s.startsWith('image:')) return imageURLs.get(Number(s.slice(6))) ?? null;
+              if (s.startsWith('file:')) return fileURLs.get(Number(s.slice(5))) ?? null;
+              return s;
+            }}
           >
             {renderMarkdown(draft.content)}
           </ReactMarkdown>

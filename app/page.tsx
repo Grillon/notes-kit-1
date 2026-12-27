@@ -2,8 +2,9 @@
 'use client';
 import { useState, useMemo } from 'react';
 import { storage } from './lib/storage';
-import type { Note, ImageData, FileData } from './types';
+import type { ImageData, FileData } from './types';
 import { extractTags, noteSlug } from './lib/markdown-utils';
+import { download } from './lib/download';
 import { useVault } from './hooks/useVault';
 import Sidebar from './components/Sidebar';
 import NoteEditor from './components/NoteEditor';
@@ -44,11 +45,8 @@ export default function Page() {
   // === Import / export clair ===
   const handleExport = async () => {
     await flush();
-    const blob = new Blob([await storage.export()], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `portable-notes-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
+    const date = new Date().toISOString().slice(0, 10);
+    download(await storage.export(), 'application/json', `portable-notes-${date}.json`);
   };
   const handleImport = async (file: File | null) => {
     if (!file) return;
@@ -73,13 +71,12 @@ export default function Page() {
     const raw = await storage.export();
     const data = JSON.parse(raw);
     const encrypted = await encryptVault(password, data);
-    const blob = new Blob([JSON.stringify(encrypted, null, 2)], {
-      type: 'application/pen+json',
-    });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `portable-notes-encrypted-${new Date().toISOString().slice(0, 10)}.pen.json`;
-    a.click();
+    const date = new Date().toISOString().slice(0, 10);
+    download(
+      JSON.stringify(encrypted, null, 2),
+      'application/pen+json',
+      `portable-notes-encrypted-${date}.pen.json`
+    );
   };
 
   const handleImportEncrypted = async (file: File | null) => {
@@ -162,7 +159,6 @@ export default function Page() {
           setPreview={setPreview}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
-          search={search}
           setSearch={showSearch}
           setImages={setImages}
           images={images}

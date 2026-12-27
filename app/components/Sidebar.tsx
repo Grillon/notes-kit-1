@@ -1,6 +1,7 @@
 'use client';
 import React from 'react';
 import type { Note } from '../types';
+import { download } from '../lib/download';
 import { storage } from '../lib/storage';
 
 
@@ -215,14 +216,11 @@ export default function Sidebar({
               const { encryptVault } = await import('../lib/crypto-pen');
               const encrypted = await encryptVault(password, obj);
 
-              const blob = new Blob([JSON.stringify(encrypted, null, 2)], {
-                type: 'application/pen+json',
-              });
-              const a = document.createElement('a');
-              a.href = URL.createObjectURL(blob);
-              a.download = `${n.title || 'note'}-encrypted.pen.json`;
-              a.click();
-              URL.revokeObjectURL(a.href);
+              download(
+                JSON.stringify(encrypted, null, 2),
+                'application/pen+json',
+                `${n.title || 'note'}-encrypted.pen.json`
+              );
             } catch (err) {
               console.error('Erreur export individuel', err);
               alert('❌ Erreur lors de l’export de la note');
