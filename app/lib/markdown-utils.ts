@@ -6,6 +6,8 @@ export function extractTags(text: string): string[] {
   const tags = new Set<string>();
   let match;
   while ((match = regex.exec(text)) !== null) {
+    // « page#ancre » et « https://site/#ancre » ne sont pas des tags.
+    if (/[\p{L}\p{N}_/&?=.-]$/u.test(text.slice(Math.max(0, match.index - 2), match.index))) continue;
     const tag = match[1] || match[2];
     if (tag) tags.add(tag.trim().toLowerCase());
   }

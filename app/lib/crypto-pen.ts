@@ -9,6 +9,9 @@ export type PenContainerV1 = {
   meta?: Record<string, unknown>;
 };
 
+/** Recommandation OWASP. Le fichier contient sa valeur : les anciens restent lisibles. */
+const ITERATIONS = 600_000;
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -33,7 +36,7 @@ function unb64(s: string) {
 async function deriveKey(
   password: string,
   salt: Uint8Array,
-  iterations = 150_000
+  iterations = ITERATIONS
 ) {
   const material = await crypto.subtle.importKey(
     "raw",
@@ -73,7 +76,7 @@ export async function encryptVault(password: string, vaultData: { notes?: unknow
   return {
     format: "pen",
     version: 1,
-    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: 150_000, salt_b64: b64(salt) },
+    kdf: { name: "PBKDF2", hash: "SHA-256", iterations: ITERATIONS, salt_b64: b64(salt) },
     cipher: { name: "AES-GCM", iv_b64: b64(iv) },
     ct_b64: b64(ct),
     meta: { date: new Date().toISOString(), notes: vaultData.notes?.length ?? 0 },
@@ -81,6 +84,8 @@ export async function encryptVault(password: string, vaultData: { notes?: unknow
 }
 
 export async function decryptVault(password: string, container: PenContainerV1): Promise<unknown> {
+  // Un fichier piégé pourrait demander un calcul sans fin.
+  if (!(container.kdf.iterations <= 10_000_000)) throw new Error('Fichier chiffré invalide');
   const salt = unb64(container.kdf.salt_b64);
   const iv = unb64(container.cipher.iv_b64);
   const ct = unb64(container.ct_b64);
