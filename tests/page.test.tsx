@@ -121,6 +121,23 @@ describe('Page', () => {
     expect(await screen.findByDisplayValue('plage')).toBeTruthy();
   });
 
+  it('View alterne les deux côtés, l’aperçu seul, puis l’édition seule', async () => {
+    const { container } = render(<Page />);
+    const text = await screen.findByDisplayValue('pommes');
+    const button = screen.getByText('View : les deux');
+    const preview = container.querySelector('.markdown-preview')!;
+    const seen = [1, 2, 3].map(() => {
+      fireEvent.click(button);
+      const editHidden = !!text.closest('.md\\:hidden');
+      return [button.textContent, !editHidden, !preview.classList.contains('md:hidden')];
+    });
+    expect(seen).toEqual([
+      ['View : aperçu', false, true],
+      ['View : édition', true, false],
+      ['View : les deux', true, true],
+    ]);
+  });
+
   it('ne supprime une note que si on confirme', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<Page />);

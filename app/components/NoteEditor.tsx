@@ -18,10 +18,6 @@ type Props = {
   setDraft: React.Dispatch<React.SetStateAction<Note | null>>;
   deleteNote: () => void;
   onOpenNote: (slug: string) => void;
-  preview: boolean;
-  setPreview: (b: boolean) => void;
-  activeTab: 'edit' | 'preview';
-  setActiveTab: (v: 'edit' | 'preview') => void;
   setSearch: (s: string) => void;
   images: ImageData[];
   setImages: (imgs: ImageData[]) => void;
@@ -29,16 +25,17 @@ type Props = {
   setFiles: (f: FileData[]) => void;
 };
 
+/** Vue sur grand écran. Sur mobile, ce sont les onglets Édition / Aperçu. */
+type View = 'edit' | 'both' | 'preview';
+const NEXT_VIEW = { edit: 'both', both: 'preview', preview: 'edit' } as const;
+const VIEW_LABEL = { edit: 'édition', both: 'les deux', preview: 'aperçu' };
+
 export default function NoteEditor({
   active,
   draft,
   setDraft,
   deleteNote,
   onOpenNote,
-  preview,
-  setPreview,
-  activeTab,
-  setActiveTab,
   setSearch,
   images,
   setImages,
@@ -47,6 +44,8 @@ export default function NoteEditor({
 }: Props) {
   const [allFiles, setAllFiles] = useState<FileData[]>([]);
   const [allImages, setAllImages] = useState<ImageData[]>([]);
+  const [view, setView] = useState<View>('both');
+  const [mobileTab, setMobileTab] = useState<'edit' | 'preview'>('edit');
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Charger images et fichiers liés
@@ -161,10 +160,11 @@ export default function NoteEditor({
         </span>
         <div className="space-x-2">
           <button
-            onClick={() => setPreview(!preview)}
-            className="px-3 py-1 text-sm bg-gray-800 rounded hover:bg-gray-700"
+            onClick={() => setView(NEXT_VIEW[view])}
+            title="Changer de vue : édition, les deux, aperçu"
+            className="hidden md:inline-block px-3 py-1 text-sm bg-gray-800 rounded hover:bg-gray-700"
           >
-            {preview ? 'Fermer' : 'Preview'}
+            View : {VIEW_LABEL[view]}
           </button>
           <button
             onClick={deleteNote}
@@ -178,12 +178,12 @@ export default function NoteEditor({
       {/* === Zone d’édition / preview === */}
       <div className="flex flex-col md:flex-row gap-4 mt-4">
         {/* Édition */}
-        <div className="flex-1">
+        <div className={`flex-1 ${view === 'preview' ? 'md:hidden' : ''}`}>
           <div className="flex md:hidden justify-around mb-2 border-b border-gray-700">
             <button
-              onClick={() => setActiveTab('edit')}
+              onClick={() => setMobileTab('edit')}
               className={`flex-1 py-2 ${
-                activeTab === 'edit'
+                mobileTab === 'edit'
                   ? 'border-b-2 border-blue-500 text-blue-400'
                   : 'text-gray-400'
               }`}
@@ -191,9 +191,9 @@ export default function NoteEditor({
               ✍️ Édition
             </button>
             <button
-              onClick={() => setActiveTab('preview')}
+              onClick={() => setMobileTab('preview')}
               className={`flex-1 py-2 ${
-                activeTab === 'preview'
+                mobileTab === 'preview'
                   ? 'border-b-2 border-blue-500 text-blue-400'
                   : 'text-gray-400'
               }`}
@@ -202,7 +202,7 @@ export default function NoteEditor({
             </button>
           </div>
 
-          <div className={`${activeTab === 'edit' ? 'block' : 'hidden'} md:block`}>
+          <div className={`${mobileTab === 'edit' ? 'block' : 'hidden'} md:block`}>
             <textarea
               ref={textAreaRef}
               value={draft.content}
@@ -230,8 +230,8 @@ export default function NoteEditor({
         {/* Preview */}
         <div
           className={`${
-            activeTab === 'preview' ? 'block' : 'hidden'
-          } md:block flex-1 p-3 bg-gray-800 rounded border border-gray-700 markdown-preview overflow-auto`}
+            mobileTab === 'preview' ? 'block' : 'hidden'
+          } ${view === 'edit' ? 'md:hidden' : 'md:block'} flex-1 p-3 bg-gray-800 rounded border border-gray-700 markdown-preview overflow-auto`}
           onClick={handlePreviewClick}
         >
           <ReactMarkdown
