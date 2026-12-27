@@ -341,6 +341,38 @@ describe('Kanban', () => {
     expect(screen.queryByLabelText('Titre de la carte')).toBeNull();
   });
 
+  it('glisse une carte par sa poignée en vue verticale, et retient cette vue', async () => {
+    localStorage.clear();
+    const { unmount } = render(<Page />);
+    await openBoard();
+    expect(screen.queryByTitle('Glisser vers une autre étape')).toBeNull();
+    fireEvent.click(screen.getByText('Vue : horizontale'));
+    const handle = screen.getByTitle('Glisser vers une autre étape');
+    const under = (name: string) => {
+      document.elementFromPoint = () => screen.getByRole('region', { name });
+    };
+    const drag = (end: 'pointerUp' | 'pointerCancel') => {
+      fireEvent.pointerDown(handle, { button: 0 });
+      fireEvent.pointerMove(handle);
+      fireEvent[end](handle);
+      fireEvent.click(handle);
+    };
+    under('À faire'); // reposée au même endroit
+    drag('pointerUp');
+    under('Fait'); // geste interrompu
+    drag('pointerCancel');
+    expect(storage.update).not.toHaveBeenCalled();
+    drag('pointerUp');
+    await waitFor(() => expect(storage.update).toHaveBeenCalledWith('c', { stage: 'done' }));
+    expect(storage.update).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: 'Kanban' })).toBeTruthy(); // carte non ouverte
+    unmount();
+    render(<Page />);
+    await openBoard();
+    expect(screen.getByText('Vue : verticale')).toBeTruthy();
+    localStorage.clear();
+  });
+
   it('préfixe les cartes par [K] dans la liste, pas sur le tableau', async () => {
     render(<Page />);
     expect(await screen.findByText('[K] Peindre')).toBeTruthy();
