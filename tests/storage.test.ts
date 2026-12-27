@@ -566,4 +566,12 @@ describe('planning', () => {
     await storage.resolve(conflicts[0], conflicts[0].incoming);
     expect(await plan()).toBe('2027-T3');
   });
+
+  it("un conflit avec une copie d'une version sans planning garde le trimestre", async () => {
+    await db.notes.add(note('a', { plan: '2027-T1' }));
+    const { conflicts } = await importNote({ content: 'autre', shared: [] });
+    expect(conflicts[0].incoming.plan).toBe('2027-T1');
+    await storage.resolve(conflicts[0], conflicts[0].incoming);
+    expect(await db.notes.get('a')).toMatchObject({ content: 'autre', plan: '2027-T1' });
+  });
 });

@@ -135,6 +135,7 @@ Tout le chiffrement et le déchiffrement s’effectuent dans ton navigateur.
 | **v1.2** | Kanban vertical sur mobile, avec glisser au doigt | ✅ terminé |
 | **v1.3** | Saisie continue, retour à la note précédente, index et mindmap d’une note | ✅ terminé |
 | **v1.4** | Confiance : protection des données, date du dernier export, liens suivis, fusion des conflits | ✅ terminé |
+| **v1.5** | Bouton « Ajouter au kanban » dans la note | ✅ terminé |
 | **v1.6** | Planning annuel relié au kanban | ✅ en cours |
 | **v2.0** | Version **locale WebAssembly** (moteur et base embarqués, sans JS)      | 💡 objectif à moyen terme |
 | **v3.0** | Synchronisation optionnelle entre vaults (pair-à-pair, chiffrée)        | 🚀 vision finale          |

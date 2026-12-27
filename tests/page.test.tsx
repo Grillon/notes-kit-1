@@ -713,4 +713,19 @@ describe('planning annuel', () => {
     fireEvent.click(screen.getByText('Retirer du planning'));
     await waitFor(() => expect(storage.update).toHaveBeenLastCalledWith('g', { plan: null }));
   });
+
+  it('le dossier choisi filtre aussi les objectifs', async () => {
+    vi.mocked(storage.list).mockResolvedValue([
+      { ...goal, folder: 'Pro' },
+      { ...note('j', 'Japon', ''), plan: `${year}-T1`, folder: 'Perso' },
+    ]);
+    render(<Page />);
+    await openBoard();
+    expect(screen.getByText('2 objectifs')).toBeTruthy();
+    const select = within(screen.getByRole('main')).getAllByRole('combobox')
+      .find((s) => within(s).queryByRole('option', { name: /Perso/ }))!;
+    fireEvent.change(select, { target: { value: 'Perso' } });
+    expect(screen.getByText('1 objectif')).toBeTruthy();
+    expect(region(`T1 ${year}`).queryByText('SASU')).toBeNull();
+  });
 });
