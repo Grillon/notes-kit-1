@@ -21,7 +21,7 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 
 ---
 
-## 🚀 Fonctionnalités (`v1.1`)
+## 🚀 Fonctionnalités (`v1.2`)
 
 | Catégorie | Description |
 |------------|-------------|
@@ -127,7 +127,8 @@ Tout le chiffrement et le déchiffrement s’effectuent dans ton navigateur.
 | -------- | ----------------------------------------------------------------------- | ------------------------- |
 | **v0.x** | Prototype fonctionnel : notes + images, import/export clair ou chiffré  | ✅ terminé |
 | **v1.0** | Vault organisé : dossiers, corbeille, exports sélectifs, échange par PairDrop | ✅ terminé |
-| **v1.1** | Kanban : cartes liées aux notes | ✅ en cours |
+| **v1.1** | Kanban : cartes liées aux notes | ✅ terminé |
+| **v1.2** | Kanban vertical sur mobile, avec glisser au doigt | ✅ en cours |
 | **v2.0** | Version **locale WebAssembly** (moteur et base embarqués, sans JS)      | 💡 objectif à moyen terme |
 | **v3.0** | Synchronisation optionnelle entre vaults (pair-à-pair, chiffrée)        | 🚀 vision finale          |
 
