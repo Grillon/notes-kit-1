@@ -17,6 +17,9 @@ export function saveRescue({ id, title, content }: Note) {
   }
 }
 
+/** Une copie de secours vient d'arriver d'un autre onglet. */
+export const isNewRescue = (e: StorageEvent) => !!e.key?.startsWith(PREFIX) && !!e.newValue;
+
 export function clearRescue(id: string) {
   try {
     localStorage.removeItem(PREFIX + id);

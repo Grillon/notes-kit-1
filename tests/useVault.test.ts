@@ -173,4 +173,34 @@ describe('useVault', () => {
     await wait(600);
     expect(storage.update).toHaveBeenLastCalledWith('b', expect.objectContaining({ content: '[[Neuf]] suite' }));
   });
+
+  describe("copie de secours arrivée après l'ouverture", () => {
+    const KEY = 'portable-notes-rescue:a';
+    const arrive = () => {
+      const newValue = JSON.stringify({ title: a.title, content: 'dernière frappe', at: '2026-01-01T00:00:00.000Z' });
+      localStorage.setItem(KEY, newValue);
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue }));
+    };
+
+    it('est reprise et affichée', async () => {
+      const { result } = await setup();
+      vi.mocked(storage.update).mockImplementation(async () => {
+        vi.mocked(storage.list).mockResolvedValue([{ ...a, content: 'dernière frappe' }, b]);
+        return undefined;
+      });
+      act(arrive);
+      await wait(1100);
+      expect(storage.update).toHaveBeenCalledWith('a', expect.objectContaining({ content: 'dernière frappe' }));
+      expect(result.current.draft?.content).toBe('dernière frappe');
+      expect(localStorage.length).toBe(0);
+    });
+
+    it("est laissée à l'autre onglet s'il a fini d'enregistrer", async () => {
+      await setup();
+      act(arrive);
+      localStorage.removeItem(KEY);
+      await wait(1100);
+      expect(storage.update).not.toHaveBeenCalled();
+    });
+  });
 });

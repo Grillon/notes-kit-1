@@ -4,7 +4,7 @@ import { storage } from '../lib/storage';
 import type { Note } from '../types';
 import { extractTags, renameLinks } from '../lib/markdown-utils';
 import { inFolder, sortNotes, type FolderFilter, type Sort } from '../lib/organize';
-import { clearRescue, restoreRescues, saveRescue } from '../lib/rescue';
+import { clearRescue, isNewRescue, restoreRescues, saveRescue } from '../lib/rescue';
 import { searchNotes } from '../lib/search';
 
 /**
@@ -103,6 +103,31 @@ export function useVault() {
       setActive((await refresh())[0] ?? null);
     })();
   }, [refresh, setActive]);
+
+  /* === Copie de secours arrivée après l'ouverture : l'onglet fermé était lent === */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const recover = async () => {
+      await flush();
+      if (!(await restoreRescues(await storage.list()))) return;
+      const all = await refresh();
+      const fresh = all.find((n) => n.id === saved.current?.id);
+      if (fresh && !pending.current && fresh.content + fresh.title !== saved.current!.content + saved.current!.title) {
+        setActive(fresh);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (!isNewRescue(e)) return;
+      clearTimeout(timer);
+      // Un onglet encore ouvert enregistre lui-même, puis retire sa copie.
+      timer = setTimeout(recover, 1000);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      clearTimeout(timer);
+    };
+  }, [flush, refresh, setActive]);
 
   /* === Autosave différée (brouillon → DB), seulement si le texte a changé === */
   useEffect(() => {
