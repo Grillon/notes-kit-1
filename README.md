@@ -26,7 +26,7 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 | Catégorie | Description |
 |------------|-------------|
 | 💾 Stockage local | Sauvegarde automatique dans IndexedDB (Dexie.js) |
-| 📝 Éditeur Markdown | Tout est dans la barre d’outils : titres, listes, tâches, code, tableaux, tags, liens, images |
+| 📝 Éditeur Markdown | Tout est dans la barre d’outils : titres, listes, tâches, code, tableaux, date et heure, tags, liens, images |
 | 🔗 Liens entre notes | `[[Titre]]` ouvre la note |
 | 📋 Kanban | À faire, En cours, En attente, Fait. Une carte est une note avec une étape et une priorité ; cocher une prochaine étape la date et la range dans les étapes effectuées |
 | 🗂️ Rangement | Dossiers, notes épinglées, tri, tags, recherche |

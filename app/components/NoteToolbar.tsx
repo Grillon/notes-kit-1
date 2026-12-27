@@ -2,6 +2,7 @@
 'use client';
 import { useState } from 'react';
 import type { ImageData, FileData } from '../types';
+import { day, time } from '../lib/dates';
 import {
   applyFormat,
   insertBlock,
@@ -132,6 +133,8 @@ export default function NoteToolbar({
                 {f.label}
               </button>
             ))}
+            <button title="Date du jour" onClick={() => insert(day())} className={action}>📅</button>
+            <button title="Heure actuelle" onClick={() => insert(time())} className={action}>🕒</button>
           </div>
         )}
 

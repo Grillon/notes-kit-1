@@ -1,4 +1,5 @@
 import type { Note, Priority, Stage } from '../types';
+import { day } from './dates';
 import type { Edit } from './markdown-edit';
 
 /** Colonnes, de gauche à droite. Classes entières : Tailwind les lit telles quelles. */
@@ -98,11 +99,6 @@ function append(rows: string[], { start, end }: Section, block: string[]) {
   const kept = blank && !rows[at - 1]?.trim() ? [] : lead;
   rows.splice(at, end - at, ...kept, ...block, ...(end < rows.length ? [''] : []));
 }
-
-/** Jour local : l'heure universelle donnerait la veille peu après minuit. */
-const day = (d: Date) =>
-  [d.getDate(), d.getMonth() + 1].map((n) => String(n).padStart(2, '0')).join('/') +
-  `/${d.getFullYear()}`;
 
 /**
  * Coche une prochaine étape : elle passe dans les étapes effectuées, sous la

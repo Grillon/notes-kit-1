@@ -359,3 +359,20 @@ describe('Kanban', () => {
     expect(screen.queryByLabelText('Étape')).toBeNull();
   });
 });
+
+it("insère la date du jour et l'heure depuis la barre d'outils", async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 5, 0, 7) });
+  try {
+    render(<Page />);
+    fireEvent.click(await screen.findByText('Courses'));
+    const text = screen.getByDisplayValue('pommes') as HTMLTextAreaElement;
+    text.setSelectionRange(6, 6);
+    fireEvent.click(screen.getByTitle('Date du jour'));
+    expect(text.value).toBe('pommes 05/01/2026');
+    text.setSelectionRange(17, 17);
+    fireEvent.click(screen.getByTitle('Heure actuelle'));
+    expect(text.value).toBe('pommes 05/01/2026 00:07');
+  } finally {
+    vi.useRealTimers();
+  }
+});
