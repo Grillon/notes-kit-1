@@ -10,6 +10,7 @@ import type { FileData } from '../lib/storage';
 import { storage } from '../lib/storage';
 import { remarkAttributes } from '../lib/remarkAttributes';
 import { useObjectURLs } from '../hooks/useObjectURLs';
+import { remarkDownloads } from '../lib/remarkDownloads';
 import NoteToolbar from './NoteToolbar';
 
 type Props = {
@@ -73,7 +74,10 @@ export default function NoteEditor({
 
   // Toutes les pièces connues : une note peut citer celles d'une autre.
   const imageURLs = useObjectURLs(allImages);
-  const fileURLs = useObjectURLs(allFiles);
+  // Une pièce ouverte dans l'onglet s'exécuterait sur l'adresse du site et
+  // pourrait lire les notes. Ce type oblige le navigateur à la télécharger.
+  const imageDownloads = useObjectURLs(allImages, 'application/octet-stream');
+  const fileDownloads = useObjectURLs(allFiles, 'application/octet-stream');
 
   // === Insertion au curseur ===
   const insertAtCursor = (snippet: string) => {
@@ -145,7 +149,8 @@ export default function NoteEditor({
         allImages={allImages}
         allFiles={allFiles}
         imageURLs={imageURLs}
-        fileURLs={fileURLs}
+        imageDownloads={imageDownloads}
+        fileDownloads={fileDownloads}
         onAddImage={handleAddImage}
         onAddFile={handleAddFile}
         onInsertText={insertAtCursor} // insertion au curseur
@@ -235,13 +240,20 @@ export default function NoteEditor({
           onClick={handlePreviewClick}
         >
           <ReactMarkdown
-            remarkPlugins={[remarkGfm, remarkAttributes]}
+            remarkPlugins={[
+              remarkGfm,
+              remarkAttributes,
+              [remarkDownloads, { images: allImages, files: allFiles }],
+            ]}
             rehypePlugins={[rehypeHighlight]}
-            urlTransform={(src) => {
+            urlTransform={(src, key) => {
               const s = src.trim();
               if (!s) return null;
-              if (s.startsWith('image:')) return imageURLs.get(Number(s.slice(6))) ?? null;
-              if (s.startsWith('file:')) return fileURLs.get(Number(s.slice(5))) ?? null;
+              if (s.startsWith('image:')) {
+                const urls = key === 'src' ? imageURLs : imageDownloads;
+                return urls.get(Number(s.slice(6))) ?? null;
+              }
+              if (s.startsWith('file:')) return fileDownloads.get(Number(s.slice(5))) ?? null;
               return s;
             }}
           >

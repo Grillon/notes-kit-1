@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import { describe, expect, it } from 'vitest';
 import { remarkAttributes } from '../app/lib/remarkAttributes';
+import { remarkDownloads } from '../app/lib/remarkDownloads';
 
 const render = (md: string) =>
   renderToStaticMarkup(<ReactMarkdown remarkPlugins={[remarkAttributes]}>{md}</ReactMarkdown>);
@@ -55,5 +56,27 @@ describe('remarkAttributes', () => {
 
   it('laisse une image sans attributs inchangée', () => {
     expect(render('![x](a.png)')).toContain('<p><img src="a.png" alt="x"/></p>');
+  });
+});
+
+describe('remarkDownloads', () => {
+  const html = (md: string) =>
+    renderToStaticMarkup(
+      <ReactMarkdown
+        remarkPlugins={[[remarkDownloads, { images: [{ id: 1, name: 'i.svg' }], files: [{ id: 1, name: 'doc.html' }] }]]}
+        urlTransform={(u) => u}
+      >
+        {md}
+      </ReactMarkdown>
+    );
+
+  it('fait télécharger les pièces jointes sous leur nom', () => {
+    expect(html('[x](file:1)')).toContain('download="doc.html"');
+    expect(html('[x](image:1)')).toContain('download="i.svg"');
+    expect(html('[x](file:9)')).toContain('download="file-9"');
+  });
+
+  it('laisse les autres liens tranquilles', () => {
+    expect(html('[x](https://example.com)')).not.toContain('download');
   });
 });
