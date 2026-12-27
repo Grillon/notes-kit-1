@@ -19,7 +19,9 @@ class PortableNotesDB extends Dexie {
   files!: Table<FileData, number>; // ✅ nouvelle table
 
   constructor() {
-    super('PortableNotesDB');
+    // /dev partage le domaine de la production, donc ses bases IndexedDB :
+    // un nom distinct protège les vraies notes.
+    super(process.env.APP_DEV ? 'PortableNotesDB-dev' : 'PortableNotesDB');
     this.version(2).stores({
       notes: 'id, updatedAt',
       images: '++id, noteId, createdAt',

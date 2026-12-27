@@ -41,6 +41,17 @@ beforeAll(() => {
 
 beforeEach(clearDb);
 
+describe('base de données', () => {
+  it('sépare la version de test de la production', async () => {
+    expect(db.name).toBe('PortableNotesDB');
+    vi.stubEnv('APP_DEV', '1');
+    vi.resetModules();
+    const dev = await import('../app/lib/storage');
+    vi.unstubAllEnvs();
+    expect(dev.db.name).toBe('PortableNotesDB-dev');
+  });
+});
+
 describe('notes', () => {
   it('crée une note vide et la persiste', async () => {
     const n = await storage.create();

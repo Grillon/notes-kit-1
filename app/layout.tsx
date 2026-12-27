@@ -31,7 +31,8 @@ export default function RootLayout({
       <head>
         {/* 👇 Forçage manuel du favicon */}
         <link rel="icon" type="image/png" href="/favicon.png?v=2" />
-        <link rel="manifest" href="/manifest.json" />
+        {/* Le manifest installe la production : absent de la version de test. */}
+        {!process.env.APP_DEV && <link rel="manifest" href="/manifest.json" />}
         <meta name="theme-color" content="#1e90ff" />
 
       </head>

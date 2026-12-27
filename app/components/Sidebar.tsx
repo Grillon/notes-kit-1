@@ -81,6 +81,7 @@ export default function Sidebar({
         <div className="text-xs text-gray-400">
           Portable Notes v{process.env.APP_VERSION}
           {process.env.APP_COMMIT && ` · ${process.env.APP_COMMIT}`}
+          {process.env.APP_DEV && <span className="ml-1 font-bold text-amber-400">TEST</span>}
         </div>
 
         {/* --- Tabs (notes/tags) --- */}

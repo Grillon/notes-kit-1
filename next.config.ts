@@ -15,6 +15,7 @@ function gitCommit() {
 }
 
 const isProd = process.env.NODE_ENV === "production";
+const basePath = process.env.BASE_PATH || ""; // "/dev" pour la version de test
 
 const withPWA = withPWAInit({
   dest: "public",
@@ -64,8 +65,14 @@ const nextConfig: NextConfig = {
   output: "export",
   images: { unoptimized: true },
   trailingSlash: true,
-  // Affichés dans la Sidebar pour savoir quelle version est déployée.
-  env: { APP_VERSION: pkg.version, APP_COMMIT: gitCommit() },
+  basePath,
+  env: {
+    // Affichés dans la Sidebar pour savoir quelle version est déployée.
+    APP_VERSION: pkg.version,
+    APP_COMMIT: gitCommit(),
+    // Version de test publiée sous /dev : base de notes séparée.
+    APP_DEV: basePath ? "1" : "",
+  },
 };
 
 export default withPWA(nextConfig);

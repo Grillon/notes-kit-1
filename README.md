@@ -77,6 +77,17 @@ La version et le commit déployés s’affichent en haut du panneau de gauche.
 La version vient de `package.json` ; pour la changer :
 `npm version 0.7.6 --no-git-tag-version`
 
+## 🚦 Déploiement
+
+| Adresse | Branche | Notes |
+| ------- | ------- | ----- |
+| `/`     | `main`    | production |
+| `/dev/` | `preprod` | test, avec sa propre base de notes |
+
+Pousser l’une des deux branches republie les deux adresses.
+Pour revenir en arrière : **Actions → Run workflow**, avec un tag
+(par exemple `v0.7.4.3`) dans `prod_ref`. Le prochain push remet `main` en production.
+
 ---
 
 ## 🔐 Format d’échange (`.pen.json`)
