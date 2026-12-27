@@ -3,10 +3,11 @@
 import { useState, useMemo } from 'react';
 import { storage, type ImportResult } from './lib/storage';
 import type { Note, ImageData, FileData, Stage } from './types';
-import { extractTags, noteSlug } from './lib/markdown-utils';
+import { extractTags, findNote } from './lib/markdown-utils';
 import { CARD_TEMPLATE, stageOf } from './lib/kanban';
 import { inFolder, listFolders } from './lib/organize';
 import type { PenContainerV1 } from './lib/crypto-pen';
+import { useNoteHistory, type View } from './hooks/useNoteHistory';
 import { useVault } from './hooks/useVault';
 import Sidebar, { type SidebarView } from './components/Sidebar';
 import Board from './components/Board';
@@ -30,8 +31,20 @@ export default function Page() {
 
   const [boardOpen, setBoardOpen] = useState(false);
 
+  // === Retour à la vue précédente ===
+  const showView = async ({ note, board }: View) => {
+    // Note supprimée depuis : rien n'est sélectionné. setActive enregistre la
+    // saisie en cours ; attendre avant lui rouvrirait la version précédente.
+    setActive(notes.find((n) => n.id === note) ?? null);
+    if (board) await flush();
+    setBoardOpen(board);
+    setMenuOpen(false);
+  };
+  const history = useNoteHistory({ note: active?.id ?? null, board: boardOpen }, showView);
+
   /** Ouvre une note, en quittant le kanban s'il est affiché. */
   const open = (n: Note | null) => {
+    history.push({ note: n?.id ?? null, board: false });
     setActive(n);
     setBoardOpen(false);
   };
@@ -56,6 +69,7 @@ export default function Page() {
   // === Kanban ===
   const showBoard = async () => {
     await flush(); // le titre en cours de saisie figure sur la carte
+    history.push({ note: active?.id ?? null, board: true });
     setBoardOpen(true);
   };
   const createCard = async (stage: Stage, title: string) => {
@@ -81,7 +95,9 @@ export default function Page() {
     await refresh();
     // Pas de note de remplacement : un second clic la supprimerait à son tour.
     setActive(null);
-    if (stageOf(current?.stage)) setBoardOpen(true);
+    const board = !!stageOf(current?.stage);
+    history.replace({ note: null, board });
+    setBoardOpen(board);
   };
   const restoreNote = async (n: Note) => {
     await flush();
@@ -162,9 +178,7 @@ export default function Page() {
 
   // Lien [[Titre]] cliqué. Si plusieurs notes ont ce titre, la plus récente gagne.
   const openNote = (slug: string) => {
-    const find = (s: string) => notes.find((n) => noteSlug(n.title) === s);
-    // [[[K] Titre]] : préfixe recopié depuis la liste.
-    const target = find(slug) ?? find(slug.replace(/^\[k\]-/, ''));
+    const target = findNote(notes, slug);
     if (target) open(target);
     else alert(`Aucune note ne porte ce titre : ${slug}`);
   };
@@ -246,6 +260,9 @@ export default function Page() {
             noteTitles={noteTitles}
             allTags={allTags}
             onOpenNote={openNote}
+            notes={notes}
+            onOpen={open}
+            onBack={history.canGoBack ? () => window.history.back() : undefined}
             setSearch={showSearch}
             setImages={setImages}
             images={images}

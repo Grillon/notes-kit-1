@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFormat, insertBlock, insertWord, tagSyntax, type Edit, type Format } from '../app/lib/markdown-edit';
+import { applyFormat, continueLine, insertBlock, insertWord, tagSyntax, type Edit, type Format } from '../app/lib/markdown-edit';
 import { extractTags } from '../app/lib/markdown-utils';
 
 /** Texte avec la sélection entre « [ » et « ] ». */
@@ -74,4 +74,50 @@ describe('insertions', () => {
       tag.replace('#', '').replace("'", '’').toLowerCase(),
     ]);
   });
+});
+
+describe('continueLine', () => {
+  /** « ¦ » marque le curseur, avant et après. */
+  const enter = (text: string) => {
+    const caret = text.indexOf('¦');
+    const value = text.replace('¦', '');
+    const e = continueLine(value, caret);
+    if (!e) return null;
+    const after = value.slice(0, e.from) + e.text + value.slice(e.to);
+    return `${after.slice(0, e.start)}¦${after.slice(e.start)}`;
+  };
+
+  it.each([
+    ['puce', '- un¦', '- un\n- ¦'],
+    ['retrait', '- a\n  * un¦', '- a\n  * un\n  * ¦'],
+    ['numéro', '9. un¦', '9. un\n10. ¦'],
+    ['numéro à parenthèse', '1) un¦', '1) un\n2) ¦'],
+    ['case cochée', '- [x] un¦', '- [x] un\n- [ ] ¦'],
+    ['citation', '> un¦', '> un\n> ¦'],
+    ['liste citée', '> - un¦', '> - un\n> - ¦'],
+    ['ligne coupée', '- un¦deux\nfin', '- un\n- ¦deux\nfin'],
+  ])('poursuit : %s', (_, before, after) => expect(enter(before)).toBe(after));
+
+  it.each([
+    ['puce', '- un\n- ¦', '- un\n¦'],
+    ['case', '- [ ] un\n- [ ] ¦\nfin', '- [ ] un\n¦\nfin'],
+    ['citation', '> un\n> ¦', '> un\n¦'],
+    ['liste citée', '> - ¦', '> ¦'],
+    ['tableau', '| a |\n| --- |\n|  ¦|', '| a |\n| --- |\n\n¦'],
+  ])('sort sur une ligne vide : %s', (_, before, after) => expect(enter(before)).toBe(after));
+
+  it.each([
+    ['ligne', '| a | b |\n|---|---|\n| 1¦ | 2 |\nfin', '| a | b |\n|---|---|\n| 1 | 2 |\n| ¦ |  |\nfin'],
+    ['en-tête', '| a¦ | b |\n|---|---|\n| 1 | 2 |', '| a | b |\n|---|---|\n| ¦ |  |\n| 1 | 2 |'],
+    ['tableau commencé', '| a | b |¦', '| a | b |\n| --- | --- |\n| ¦ |  |'],
+    ['barre échappée', '| a |\n|---|\n| x \\| y |¦', '| a |\n|---|\n| x \\| y |\n| ¦ |'],
+  ])('ajoute une ligne de tableau : %s', (_, before, after) => expect(enter(before)).toBe(after));
+
+  it.each([
+    ['texte simple', 'un¦'],
+    ['début de ligne', '¦- un'],
+    ['dans la marque', '-¦ un'],
+    ['bloc de code', '```\n- un¦\n```'],
+    ['trait', '---¦'],
+  ])('laisse faire : %s', (_, text) => expect(enter(text)).toBeNull());
 });

@@ -33,6 +33,7 @@ vi.mock('../app/lib/storage', () => ({
 }));
 
 beforeEach(() => {
+  window.history.replaceState(null, '');
   vi.mocked(storage.remove).mockReset();
   vi.mocked(storage.import).mockReset();
   vi.mocked(storage.organize).mockReset();
@@ -131,7 +132,7 @@ describe('Page', () => {
     const { container } = render(<Page />);
     const text = await screen.findByDisplayValue('pommes');
     const button = screen.getByText('View : les deux');
-    const preview = container.querySelector('.markdown-preview')!;
+    const preview = container.querySelector('.markdown-preview')!.parentElement!;
     const seen = [1, 2, 3].map(() => {
       fireEvent.click(button);
       const editHidden = !!text.closest('.md\\:hidden');
@@ -431,4 +432,95 @@ it("insère la date du jour et l'heure depuis la barre d'outils", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('retour et mindmap', () => {
+  const back = () => screen.queryByTitle('Revenir à la vue précédente');
+  beforeEach(() => {
+    vi.mocked(storage.update).mockReset();
+    vi.mocked(storage.list).mockResolvedValue([
+      note('a', 'Courses', '## Marché\n- pommes\n- [[Travail]]\n- [[Absente]]'),
+      note('b', 'Travail', 'voir [[Courses]]'),
+    ]);
+  });
+
+  it('un lien ajoute une étape, ← ramène à la note avec sa dernière saisie', async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    expect(back()).toBeNull();
+    const text = document.querySelector('textarea')!;
+    fireEvent.change(text, { target: { value: 'tapé juste avant [[Travail]]' } });
+    vi.mocked(storage.list).mockResolvedValue([
+      note('a', 'Courses', 'tapé juste avant [[Travail]]'),
+      note('b', 'Travail', 'voir [[Courses]]'),
+    ]);
+    fireEvent.click(screen.getByRole('link', { name: 'Travail' }));
+    await screen.findByDisplayValue('Travail');
+    fireEvent.click(back()!);
+    await screen.findByDisplayValue('Courses');
+    expect(text.value).toBe('tapé juste avant [[Travail]]');
+    expect(back()).toBeNull();
+  });
+
+  it('ramène au kanban, et ne rouvre pas une note supprimée', async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    fireEvent.click(screen.getByRole('button', { name: /Kanban$/ }));
+    await screen.findByRole('heading', { name: 'Kanban' });
+    fireEvent.click(screen.getByText('Travail', { selector: '.font-semibold' }));
+    await screen.findByDisplayValue('Travail');
+    vi.mocked(storage.list).mockResolvedValue([note('b', 'Travail', '')]);
+    fireEvent.click(back()!);
+    expect(await screen.findByRole('heading', { name: 'Kanban' })).toBeTruthy();
+  });
+
+  it("l'index montre le plan de la note et ouvre les notes liées", async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    fireEvent.click(screen.getByText('📑 Index'));
+    const map = () => within(screen.getByRole('group', { name: 'Index de la note' }));
+    for (const label of ['Courses', 'Marché', 'pommes', 'Citée par']) {
+      expect(map().getByText(label)).toBeTruthy();
+    }
+    expect(map().getByText('Absente').tagName).toBe('SPAN');
+    fireEvent.click(map().getAllByText('Travail')[0]);
+    await screen.findByDisplayValue('Travail');
+    expect(map().getAllByText('Courses')).toHaveLength(2); // son lien, et la note qui la cite
+  });
+
+  it('la mindmap relie la note à ses voisines et se recentre au clic', async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
+    expect(map().queryByText('Marché')).toBeNull();
+    expect(map().getByText('Absente').closest('button')).toBeNull();
+    fireEvent.click(map().getByTitle('Travail — Se citent mutuellement'));
+    await screen.findByDisplayValue('Travail');
+    expect(map().getByTitle('Courses — Se citent mutuellement')).toBeTruthy();
+    expect(map().queryByText('Absente')).toBeNull();
+  });
+
+  it('Entrée poursuit la liste, Maj+Entrée non', async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    const text = document.querySelector('textarea')!;
+    fireEvent.change(text, { target: { value: '- un' } });
+    text.setSelectionRange(4, 4);
+    fireEvent.keyDown(text, { key: 'Enter', shiftKey: true });
+    expect(text.value).toBe('- un');
+    fireEvent.keyDown(text, { key: 'Enter' });
+    expect(text.value).toBe('- un\n- ');
+  });
+
+  it("poursuit aussi quand le clavier n'annonce pas la touche Entrée", async () => {
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    const text = document.querySelector('textarea')!;
+    fireEvent.change(text, { target: { value: '- un' } });
+    text.setSelectionRange(4, 4);
+    fireEvent.keyDown(text, { key: 'Unidentified' });
+    fireEvent(text, new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true }));
+    expect(text.value).toBe('- un\n- ');
+  });
 });

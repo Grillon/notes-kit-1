@@ -167,4 +167,104 @@ img[style*="display:block"] {
   text-align: initial;
 }
 
+/* === Index : arbre de gauche à droite, traits dans la couleur de la branche === */
+.index-tree {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  padding: 0.5rem 0;
+  font-size: 0.9rem;
+}
 
+.index-tree > ul {
+  color: #6b7280;
+}
+
+.map-frame {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #4b5563 transparent;
+}
+
+.index-tree li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0.25rem 0 0.25rem 0.8rem;
+}
+
+.index-tree ul {
+  position: relative;
+  margin-left: 0.8rem;
+}
+
+/* Trait du parent vers ses branches, puis de la tige vers chacune. */
+.index-tree ul::before,
+.index-tree li::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 0.8rem;
+  border-top: 2px solid currentColor;
+}
+.index-tree ul::before {
+  left: -0.8rem;
+}
+.index-tree li::before {
+  left: 0;
+}
+
+/* Tige verticale, arrêtée à la première et à la dernière branche. */
+.index-tree li::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid currentColor;
+}
+.index-tree li:first-child::after {
+  top: 50%;
+}
+.index-tree li:last-child::after {
+  bottom: calc(50% - 2px);
+}
+.index-tree li:only-child::after {
+  display: none;
+}
+
+.tree-node {
+  max-width: 14rem;
+  padding: 0.2rem 0.6rem;
+  border: 2px solid currentColor;
+  border-radius: 0.6rem;
+  background-color: #111827;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.tree-root {
+  max-width: 10rem;
+  color: #93c5fd;
+  font-weight: 700;
+}
+.tree-link {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.tree-link:hover {
+  background-color: #374151;
+}
+
+/* === Mindmap : la note au centre, ses liens autour === */
+.map-node {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.4rem;
+  border-width: 2px;
+  border-radius: 0.6rem;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-align: center;
+}

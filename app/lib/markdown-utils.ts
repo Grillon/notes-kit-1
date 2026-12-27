@@ -1,4 +1,5 @@
 // app/lib/markdown-utils.ts
+import type { Note } from '../types';
 
 /** Extrait les tags # ou #'tag composé' d’un texte */
 export function extractTags(text: string): string[] {
@@ -17,9 +18,35 @@ export function extractTags(text: string): string[] {
 /** Forme d'un titre utilisée dans les liens : "Ma Note" → "ma-note" */
 export const noteSlug = (title: string) => title.trim().toLowerCase().replace(/\s+/g, '-');
 
+/** Code en bloc ou en ligne (groupe 1), ou lien [[Titre]] (groupe 2). */
+const CODE_OR_LINK = /(```[\s\S]*?```|`[^`\n]*`)|\[\[(.+?)\]\]/g;
+
+/** Titres cités par des liens [[Titre]], hors du code. */
+export const wikiLinks = (text: string): string[] =>
+  [...text.matchAll(CODE_OR_LINK)].flatMap(([, , name]) => name ?? []);
+
+/** Note visée par un lien. Si plusieurs ont ce titre, la première de la liste gagne. */
+export function findNote(notes: Note[], slug: string): Note | undefined {
+  const find = (s: string) => notes.find((n) => noteSlug(n.title) === s);
+  // [[[K] Titre]] : préfixe recopié depuis la liste.
+  return find(slug) ?? find(slug.replace(/^\[k\]-/, ''));
+}
+
+/** Pour chaque ligne : appartient-elle à un bloc de code ? */
+export function codeRows(rows: string[]): boolean[] {
+  let fence = '';
+  return rows.map((row) => {
+    const mark = row.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
+    const inside = !!fence || !!mark;
+    if (mark && !fence) fence = mark;
+    else if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = '';
+    return inside;
+  });
+}
+
 /** Transforme [[Titre]] → [Titre](note:titre), sauf dans le code */
 export function renderMarkdown(text: string): string {
-  return text.replace(/(```[\s\S]*?```|`[^`\n]*`)|\[\[(.+?)\]\]/g, (_, code, name) => {
+  return text.replace(CODE_OR_LINK, (_, code, name) => {
     if (code) return code;
     // Un titre peut contenir des caractères qui couperaient le lien, comme « ) ».
     const target = encodeURIComponent(noteSlug(name)).replace(/[()]/g, (c) =>
