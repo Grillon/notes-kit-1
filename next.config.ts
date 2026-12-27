@@ -1,6 +1,5 @@
 import { execSync } from "node:child_process";
 import type { NextConfig } from "next";
-import withPWAInit from "next-pwa";
 import pkg from "./package.json";
 
 /** Commit court du build, vide hors d'un dépôt git. */
@@ -14,51 +13,7 @@ function gitCommit() {
   }
 }
 
-const isProd = process.env.NODE_ENV === "production";
 const basePath = process.env.BASE_PATH || ""; // "/dev" pour la version de test
-
-const withPWA = withPWAInit({
-  dest: "public",
-  register: true,
-  skipWaiting: true,
-  disable: !isProd,
-
-  runtimeCaching: [
-    {
-      urlPattern: /^https?.*\.(png|jpg|jpeg|svg|gif|webp|ico)$/i,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "images-cache",
-        expiration: { maxEntries: 100, maxAgeSeconds: 30 * 24 * 60 * 60 },
-      },
-    },
-    {
-      urlPattern: /^https?.*\/_next\/static\/.*/i,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "next-static-cache",
-        expiration: { maxEntries: 100, maxAgeSeconds: 30 * 24 * 60 * 60 },
-      },
-    },
-    {
-      urlPattern: /^https?.*\.(woff2?|ttf|eot)$/i,
-      handler: "CacheFirst",
-      options: {
-        cacheName: "fonts-cache",
-        expiration: { maxEntries: 50, maxAgeSeconds: 365 * 24 * 60 * 60 },
-      },
-    },
-    {
-      urlPattern: /^https?.*/,
-      handler: "NetworkFirst",
-      options: {
-        cacheName: "pages-cache",
-        networkTimeoutSeconds: 3,
-        expiration: { maxEntries: 50, maxAgeSeconds: 24 * 60 * 60 },
-      },
-    },
-  ],
-});
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -72,7 +27,8 @@ const nextConfig: NextConfig = {
     APP_COMMIT: gitCommit(),
     // Version de test publiée sous /dev : base de notes séparée.
     APP_DEV: basePath ? "1" : "",
+    APP_BASE_PATH: basePath,
   },
 };
 
-export default withPWA(nextConfig);
+export default nextConfig;

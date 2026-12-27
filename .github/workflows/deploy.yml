@@ -66,12 +66,13 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Build production
         working-directory: prod
         run: |
           npm ci
+          npm test --if-present
           npm run build
 
       - name: Build dev
@@ -83,6 +84,7 @@ jobs:
           BASE_PATH: /dev
         run: |
           npm ci
+          npm test --if-present
           npm run build
 
       - name: Assemble site
