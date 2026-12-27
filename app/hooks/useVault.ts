@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { storage } from '../lib/storage';
 import type { Note } from '../types';
 import { extractTags } from '../lib/markdown-utils';
+import { clearRescue, restoreRescues, saveRescue } from '../lib/rescue';
 import { searchNotes } from '../lib/search';
 
 /**
@@ -32,8 +33,26 @@ export function useVault() {
     // ne doit pas ramener l'ancienne version.
     setNotes((all) => all.map((n) => (n.id === d.id ? { ...n, ...patch } : n)));
     await storage.update(d.id, patch);
+    clearRescue(d.id);
     setNotes(await storage.list());
   }, []);
+
+  /* === Onglet fermé, rechargé ou mis en arrière-plan : ne pas attendre 600 ms === */
+  useEffect(() => {
+    const onLeave = () => {
+      if (pending.current) saveRescue(pending.current);
+      void flush();
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') onLeave();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onLeave);
+    };
+  }, [flush]);
 
   /* === Changement de note active === */
   const setActive = useCallback(
@@ -51,7 +70,8 @@ export function useVault() {
   /* === Chargement initial === */
   useEffect(() => {
     (async () => {
-      const all = await storage.list();
+      let all = await storage.list();
+      if (await restoreRescues(all)) all = await storage.list();
       setNotes(all);
       setActive(all[0] ?? null);
     })();

@@ -108,7 +108,8 @@ export const storage = {
   async create(): Promise<Note> {
     const now = new Date().toISOString();
     const note: Note = {
-      id: `n_${Date.now()}`,
+      // Partie aléatoire : deux notes peuvent naître dans la même milliseconde.
+      id: `n_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
       title: '',
       content: '',
       createdAt: now,

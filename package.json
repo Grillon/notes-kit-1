@@ -1,6 +1,6 @@
 {
   "name": "portable-notes",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
@@ -14,13 +14,11 @@
     "@tailwindcss/typography": "^0.5.19",
     "dexie": "^4.2.1",
     "highlight.js": "^11.11.1",
-    "marked": "^16.4.1",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
-    "remark-directive": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "unist-util-visit": "^5.0.0"
   },
@@ -38,8 +36,5 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^3.2.7"
-  },
-  "overrides": {
-    "@types/minimatch": "5.1.2"
   }
 }

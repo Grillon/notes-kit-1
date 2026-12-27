@@ -75,7 +75,7 @@ app/
 
 La version et le commit déployés s’affichent en haut du panneau de gauche.
 La version vient de `package.json` ; pour la changer :
-`npm version 0.7.6 --no-git-tag-version`
+`npm version 0.7.8 --no-git-tag-version`
 
 ## 🚦 Déploiement
 

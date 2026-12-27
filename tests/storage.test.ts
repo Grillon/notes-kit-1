@@ -107,8 +107,7 @@ describe('notes', () => {
     expect(await storage.listAllFiles()).toEqual([]);
   });
 
-  // BUG connu : l'id repose sur Date.now() seul.
-  it.fails('crée deux notes dans la même milliseconde', async () => {
+  it('crée deux notes dans la même milliseconde', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     await storage.create();
     // Le premier appel doit réussir : seul le second est en cause.

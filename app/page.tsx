@@ -2,8 +2,9 @@
 'use client';
 import { useState, useMemo } from 'react';
 import { storage } from './lib/storage';
-import type { Note, ImageData, FileData } from './types';
-import { extractTags, renderMarkdown } from './lib/markdown-utils';
+import type { ImageData, FileData } from './types';
+import { extractTags, noteSlug } from './lib/markdown-utils';
+import { download } from './lib/download';
 import { useVault } from './hooks/useVault';
 import Sidebar from './components/Sidebar';
 import NoteEditor from './components/NoteEditor';
@@ -43,11 +44,9 @@ export default function Page() {
 
   // === Import / export clair ===
   const handleExport = async () => {
-    const blob = new Blob([await storage.export()], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `portable-notes-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
+    await flush();
+    const date = new Date().toISOString().slice(0, 10);
+    download(await storage.export(), 'application/json', `portable-notes-${date}.json`);
   };
   const handleImport = async (file: File | null) => {
     if (!file) return;
@@ -68,16 +67,16 @@ export default function Page() {
   const handleExportEncrypted = async () => {
     const password = prompt("Mot de passe pour chiffrer l'export :");
     if (!password) return;
+    await flush();
     const raw = await storage.export();
     const data = JSON.parse(raw);
     const encrypted = await encryptVault(password, data);
-    const blob = new Blob([JSON.stringify(encrypted, null, 2)], {
-      type: 'application/pen+json',
-    });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `portable-notes-encrypted-${new Date().toISOString().slice(0, 10)}.pen.json`;
-    a.click();
+    const date = new Date().toISOString().slice(0, 10);
+    download(
+      JSON.stringify(encrypted, null, 2),
+      'application/pen+json',
+      `portable-notes-encrypted-${date}.pen.json`
+    );
   };
 
   const handleImportEncrypted = async (file: File | null) => {
@@ -112,6 +111,13 @@ export default function Page() {
     return [...tagSet].sort();
   }, [notes]);
 
+  // Lien [[Titre]] cliqué. Si plusieurs notes ont ce titre, la plus récente gagne.
+  const openNote = (slug: string) => {
+    const target = notes.find((n) => noteSlug(n.title) === slug);
+    if (target) setActive(target);
+    else alert(`Aucune note ne porte ce titre : ${slug}`);
+  };
+
   // Tag cliqué dans l'éditeur : montrer la liste filtrée, y compris sur mobile.
   const showSearch = (query: string) => {
     setSearch(query);
@@ -128,6 +134,7 @@ export default function Page() {
         onSelect={setActive}
         onCreate={createNote}
         onExport={handleExport}
+        onBeforeExport={flush}
         onImport={handleImport}
         onExportEncrypted={handleExportEncrypted}
         onImportEncrypted={handleImportEncrypted}
@@ -147,11 +154,11 @@ export default function Page() {
           draft={draft}
           setDraft={setDraft}
           deleteNote={deleteNote}
+          onOpenNote={openNote}
           preview={preview}
           setPreview={setPreview}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
-          search={search}
           setSearch={showSearch}
           setImages={setImages}
           images={images}

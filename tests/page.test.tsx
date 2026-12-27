@@ -21,6 +21,7 @@ vi.mock('../app/lib/storage', () => ({
     update: vi.fn(),
     remove: vi.fn(),
     import: vi.fn(),
+    export: vi.fn(),
     listImages: async () => [],
     listFiles: async () => [],
     listAllImages: async () => [],
@@ -107,6 +108,19 @@ describe('Page', () => {
     await waitFor(() => expect(input.value).toBe(''));
   });
 
+  it('ouvre la note visée par un lien [[Titre]], ou signale son absence', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    vi.mocked(storage.list).mockResolvedValue([
+      note('a', 'Index', 'Voir [[Été (2026)]] et [[Absente]]'),
+      note('b', 'Été (2026)', 'plage'),
+    ]);
+    render(<Page />);
+    fireEvent.click(await screen.findByRole('link', { name: 'Absente' }));
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('absente'));
+    fireEvent.click(screen.getByRole('link', { name: 'Été (2026)' }));
+    expect(await screen.findByDisplayValue('plage')).toBeTruthy();
+  });
+
   it('ne supprime une note que si on confirme', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<Page />);
@@ -116,6 +130,18 @@ describe('Page', () => {
     confirm.mockReturnValue(true);
     fireEvent.click(screen.getByText('Supprimer'));
     await waitFor(() => expect(storage.remove).toHaveBeenCalledWith('a'));
+  });
+
+  it('enregistre la saisie en cours avant d’exporter', async () => {
+    const order: string[] = [];
+    vi.mocked(storage.update).mockImplementation(async () => { order.push('update'); return undefined; });
+    vi.mocked(storage.export).mockImplementation(async () => { order.push('export'); return '{}'; });
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(<Page />);
+    fireEvent.change(await screen.findByDisplayValue('pommes'), { target: { value: 'poires' } });
+    fireEvent.click(screen.getByText('⤓ Export'));
+    await waitFor(() => expect(order).toEqual(['update', 'export']));
   });
 
   it("signale un import clair qui échoue", async () => {

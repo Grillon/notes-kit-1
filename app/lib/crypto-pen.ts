@@ -6,7 +6,7 @@ export type PenContainerV1 = {
   kdf: { name: "PBKDF2"; hash: "SHA-256"; iterations: number; salt_b64: string };
   cipher: { name: "AES-GCM"; iv_b64: string };
   ct_b64: string;
-  meta?: Record<string, any>;
+  meta?: Record<string, unknown>;
 };
 
 const enc = new TextEncoder();
@@ -64,7 +64,7 @@ async function deriveKey(
 }
 
 
-export async function encryptVault(password: string, vaultData: any): Promise<PenContainerV1> {
+export async function encryptVault(password: string, vaultData: { notes?: unknown[] }): Promise<PenContainerV1> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(password, salt);
@@ -80,7 +80,7 @@ export async function encryptVault(password: string, vaultData: any): Promise<Pe
   };
 }
 
-export async function decryptVault(password: string, container: PenContainerV1): Promise<any> {
+export async function decryptVault(password: string, container: PenContainerV1): Promise<unknown> {
   const salt = unb64(container.kdf.salt_b64);
   const iv = unb64(container.cipher.iv_b64);
   const ct = unb64(container.ct_b64);

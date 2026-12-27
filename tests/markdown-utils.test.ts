@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractTags, renderMarkdown } from '../app/lib/markdown-utils';
+import { extractTags, noteLinkTarget, noteSlug, renderMarkdown } from '../app/lib/markdown-utils';
 
 describe('extractTags', () => {
   it('extrait les tags simples et composés', () => {
@@ -30,6 +30,18 @@ describe('renderMarkdown', () => {
 
   it('transforme plusieurs liens sur une même ligne', () => {
     expect(renderMarkdown('[[A]] et [[B]]')).toBe('[A](note:a) et [B](note:b)');
+  });
+
+  it('ne touche pas au code', () => {
+    const md = '`[[ -f a ]]`\n```sh\nif [[ -f b ]]; then\n```';
+    expect(renderMarkdown(md)).toBe(md);
+  });
+
+  it('retrouve un titre avec accents, parenthèses et pour cent', () => {
+    const title = 'Été (100 %) à faire';
+    const href = renderMarkdown(`[[${title}]]`).match(/\]\(([^)]*)\)$/)![1];
+    expect(noteLinkTarget(href)).toBe(noteSlug(title));
+    expect(noteLinkTarget('https://example.com')).toBeNull();
   });
 
   it('laisse les liens Markdown ordinaires intacts', () => {
