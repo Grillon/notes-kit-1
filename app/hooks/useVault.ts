@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { storage } from '../lib/storage';
 import type { Note } from '../types';
-import { extractTags } from '../lib/markdown-utils';
+import { extractTags, renameLinks } from '../lib/markdown-utils';
 import { inFolder, sortNotes, type FolderFilter, type Sort } from '../lib/organize';
 import { clearRescue, restoreRescues, saveRescue } from '../lib/rescue';
 import { searchNotes } from '../lib/search';
@@ -49,6 +49,20 @@ export function useVault() {
     setNotes(await storage.list());
   }, []);
 
+  /* === Titre fini : les liens [[Titre]] des autres notes le suivent === */
+  const syncLinks = useCallback(async () => {
+    await flush();
+    const renames = await storage.syncLinks();
+    if (!renames.length) return;
+    // La note ouverte peut contenir ces liens : sans cela, son prochain
+    // enregistrement remettrait les anciens.
+    const fix = (n: Note | null) =>
+      n && { ...n, content: renames.reduce((text, r) => renameLinks(text, r.from, r.to), n.content) };
+    saved.current = fix(saved.current);
+    setDraft(fix);
+    setNotes(await storage.list());
+  }, [flush]);
+
   /* === Onglet fermé, rechargé ou mis en arrière-plan : ne pas attendre 600 ms === */
   useEffect(() => {
     const onLeave = () => {
@@ -56,7 +70,9 @@ export function useVault() {
       void flush();
     };
     const onHide = () => {
-      if (document.visibilityState === 'hidden') onLeave();
+      if (document.visibilityState !== 'hidden') return;
+      onLeave();
+      void syncLinks();
     };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onLeave);
@@ -64,25 +80,26 @@ export function useVault() {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onLeave);
     };
-  }, [flush]);
+  }, [flush, syncLinks]);
 
   /* === Changement de note active === */
   const setActive = useCallback(
     (note: Note | null) => {
       // Même note avec une saisie en cours : le brouillon est plus récent.
       if (note && pending.current?.id === note.id) return;
-      void flush();
+      void syncLinks(); // enregistre d'abord la note quittée
       saved.current = note;
       setActiveNote(note);
       setDraft(note ? { ...note } : null);
     },
-    [flush]
+    [syncLinks]
   );
 
   /* === Chargement initial === */
   useEffect(() => {
     (async () => {
       await restoreRescues(await storage.list());
+      await storage.syncLinks(); // renommage interrompu par une fermeture
       setActive((await refresh())[0] ?? null);
     })();
   }, [refresh, setActive]);
@@ -113,6 +130,7 @@ export function useVault() {
     draft,
     setDraft,
     flush,
+    syncLinks,
     search,
     setSearch,
     folder,

@@ -5,6 +5,7 @@ import type { FolderFilter, Sort } from '../lib/organize';
 import { noteLabel } from '../lib/kanban';
 import FolderSelect from './FolderSelect';
 import PairDropLink from './PairDropLink';
+import VaultStatus from './VaultStatus';
 
 export type SidebarView = 'notes' | 'tags' | 'trash';
 
@@ -95,6 +96,8 @@ export default function Sidebar(p: Props) {
           {process.env.APP_COMMIT && ` · ${process.env.APP_COMMIT}`}
           {process.env.APP_DEV && <span className="ml-1 font-bold text-amber-400">TEST</span>}
         </div>
+
+        <VaultStatus onExport={() => p.onExport()} />
 
         {/* --- Onglets --- */}
         <div className="flex gap-2">

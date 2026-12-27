@@ -17,6 +17,11 @@ export interface Note {
   // ce qu'un export doit transmettre. Les modifier change updatedAt.
   stage?: Stage | null;
   priority?: Priority;
+  // Versions (updatedAt) déjà sorties de ce coffre ou entrées dedans. Une copie
+  // importée qui connaît la version locale en descend : pas de conflit.
+  shared?: string[];
+  // Titre d'avant un renommage dont les liens [[Titre]] restent à corriger.
+  renamedFrom?: string;
 }
 
 export interface ImageData {

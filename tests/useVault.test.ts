@@ -5,7 +5,7 @@ import { useVault } from '../app/hooks/useVault';
 import { storage } from '../app/lib/storage';
 import type { Note } from '../app/types';
 
-vi.mock('../app/lib/storage', () => ({ storage: { list: vi.fn(), listTrash: async () => [], update: vi.fn() } }));
+vi.mock('../app/lib/storage', () => ({ storage: { list: vi.fn(), listTrash: async () => [], update: vi.fn(), syncLinks: vi.fn(async () => []) } }));
 
 const note = (id: string, content = ''): Note => ({
   id,
@@ -159,5 +159,18 @@ describe('useVault', () => {
     expect(result.current.draft?.content).toBe('modifié');
     await wait(600);
     expect(storage.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("corrige les liens de la note ouverte sans perdre la frappe en cours", async () => {
+    vi.mocked(storage.list).mockResolvedValue([a, { ...b, content: '[[Titre a]]' }]);
+    const { result } = await setup();
+    let finish!: (r: { from: string; to: string }[]) => void;
+    vi.mocked(storage.syncLinks).mockReturnValueOnce(new Promise((r) => (finish = r)));
+    act(() => result.current.setActive({ ...b, content: '[[Titre a]]' }));
+    act(() => result.current.setDraft((d) => d && { ...d, content: d.content + ' suite' }));
+    await act(async () => finish([{ from: 'titre-a', to: 'Neuf' }]));
+    expect(result.current.draft?.content).toBe('[[Neuf]] suite');
+    await wait(600);
+    expect(storage.update).toHaveBeenLastCalledWith('b', expect.objectContaining({ content: '[[Neuf]] suite' }));
   });
 });
