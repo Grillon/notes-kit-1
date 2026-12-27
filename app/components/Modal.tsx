@@ -4,10 +4,12 @@ import { useEffect } from 'react';
 export default function Modal({
   title,
   onClose,
+  wide,
   children,
 }: {
   title: string;
   onClose: () => void;
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   useEffect(() => {
@@ -22,7 +24,7 @@ export default function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-md max-h-full overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-4 space-y-3"
+        className={`w-full ${wide ? 'max-w-5xl' : 'max-w-md'} max-h-full overflow-y-auto rounded-lg border border-gray-700 bg-gray-900 p-4 space-y-3`}
       >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>

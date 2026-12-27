@@ -161,21 +161,25 @@ describe('export / import', () => {
     expect(await db.images.count()).toBe(1);
   });
 
-  it('garde la version la plus récente de chaque note', async () => {
+  it("suit l'histoire des versions, pas leur date, et signale ce qui a divergé", async () => {
     await db.notes.bulkAdd([
       note('a', { content: 'local', updatedAt: '2025-03-01T00:00:00.000Z' }),
       note('b', { content: 'local', updatedAt: '2025-03-01T00:00:00.000Z' }),
+      note('c', { content: 'local', updatedAt: '2025-03-01T00:00:00.000Z', shared: ['2025-04-01T00:00:00.000Z'] }),
     ]);
-    await storage.import(
+    const { conflicts } = await storage.import(
       JSON.stringify({
         notes: [
           note('a', { content: 'importé', updatedAt: '2025-02-01T00:00:00.000Z' }),
-          note('b', { content: 'importé', updatedAt: '2025-04-01T00:00:00.000Z' }),
+          note('b', { content: 'importé', updatedAt: '2025-02-02T00:00:00.000Z', shared: ['2025-03-01T00:00:00.000Z'] }),
+          note('c', { content: 'importé', updatedAt: '2025-04-01T00:00:00.000Z' }),
         ],
       })
     );
     expect((await db.notes.get('a'))!.content).toBe('local');
     expect((await db.notes.get('b'))!.content).toBe('importé');
+    expect((await db.notes.get('c'))!.content).toBe('local');
+    expect(conflicts.map((c) => c.local.id)).toEqual(['a']);
   });
 
   it('rejette un JSON invalide sans modifier la base', async () => {
@@ -327,9 +331,13 @@ describe('rangement et corbeille', () => {
 
   it("garde le rangement local quand l'export importé l'ignore", async () => {
     await db.notes.add(note('a', { folder: 'Travail', pinned: true }));
-    const newer = note('a', { content: 'neuf', updatedAt: '2025-06-01T00:00:00.000Z' });
+    const newer = note('a', {
+      content: 'neuf',
+      updatedAt: '2025-06-01T00:00:00.000Z',
+      shared: [note('a').updatedAt],
+    });
     const result = await storage.import(JSON.stringify({ notes: [newer, note('b'), newer] }));
-    expect(result).toEqual({ added: 1, updated: 1, restored: 0, unchanged: 1 });
+    expect(result).toEqual({ added: 1, updated: 1, restored: 0, unchanged: 1, conflicts: [] });
     expect(await db.notes.get('a')).toMatchObject({ content: 'neuf', folder: 'Travail', pinned: true });
   });
 
@@ -353,15 +361,17 @@ describe('cartes du kanban', () => {
 
   it("restent des cartes quand la copie importée n'en dit rien", async () => {
     await db.notes.add(note('a', { stage: 'waiting', priority: 'low' }));
-    await importNote(note('a', { content: 'neuf', updatedAt: NEWER }));
+    await importNote(note('a', { content: 'neuf', updatedAt: NEWER, shared: [note('a').updatedAt] }));
     expect(await db.notes.get('a')).toMatchObject({ content: 'neuf', stage: 'waiting', priority: 'low' });
   });
 
   it('quittent le tableau quand la copie plus récente en a été retirée', async () => {
     await db.notes.add(note('a', { stage: 'todo' }));
+    await storage.export(); // l'autre appareil a reçu la carte
+    const before = (await db.notes.get('a'))!;
     await storage.update('a', { stage: null });
     const json = await storage.export();
-    await db.notes.put(note('a', { stage: 'todo' }));
+    await db.notes.put(before);
     await storage.import(json);
     expect((await db.notes.get('a'))!.stage).toBeNull();
   });
@@ -374,5 +384,157 @@ describe('cartes du kanban', () => {
   it('une simple note importée ne reçoit aucun champ de carte', async () => {
     await importNote(note('a'));
     expect(Object.keys((await db.notes.get('a'))!)).not.toEqual(expect.arrayContaining(['stage']));
+  });
+});
+
+describe('échange entre deux appareils', () => {
+  /** Coffre mis de côté pendant qu'on joue l'autre appareil. */
+  type Vault = { notes: Note[] };
+  const save = async (): Promise<Vault> => ({ notes: await db.notes.toArray() });
+  const load = async (v: Vault) => {
+    await clearDb();
+    await db.notes.bulkAdd(v.notes);
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 3)); // dates distinctes
+  const edit = async (content: string) => {
+    await tick();
+    await storage.update('a', { content });
+  };
+  const get = async () => (await db.notes.get('a'))!;
+  const version = ({ title, content, stage, priority }: Note) => ({ title, content, stage, priority });
+
+  /** A et B partent de la même note, puis la modifient chacun. Renvoie B, avec A chargé. */
+  const diverge = async () => {
+    await db.notes.add(note('a', { content: 'commun' }));
+    const json = await storage.export();
+    const a = await save();
+    await clearDb();
+    await storage.import(json);
+    await edit('côté B');
+    const fromB = await storage.export();
+    const b = await save();
+    await load(a);
+    return { fromB, b };
+  };
+
+  it("une modification d'un seul côté passe sans question, même exportée entre-temps", async () => {
+    const { fromB } = await diverge();
+    await storage.export(); // simple sauvegarde de A
+    expect(await storage.import(fromB)).toMatchObject({ updated: 1, conflicts: [] });
+    expect((await get()).content).toBe('côté B');
+    expect(await storage.import(fromB)).toMatchObject({ unchanged: 1, conflicts: [] });
+    await edit('suite A');
+    expect(await storage.import(fromB)).toMatchObject({ unchanged: 1, conflicts: [] });
+    expect((await get()).content).toBe('suite A');
+  });
+
+  it("une sauvegarde faite de chaque côté n'efface rien en silence", async () => {
+    const { fromB } = await diverge();
+    await edit('côté A');
+    await storage.export();
+    const { conflicts } = await storage.import(fromB);
+    expect(conflicts).toHaveLength(1);
+    expect((await get()).content).toBe('côté A');
+    await storage.resolve(conflicts[0], null); // passer : la question revient
+    expect((await storage.import(fromB)).conflicts).toHaveLength(1);
+  });
+
+  it.each([
+    ['mélange', 'côté A\ncôté B'],
+    ['le mien', 'côté A'],
+    ["l'importé", 'côté B'],
+  ])("après avoir choisi %s, plus de question chez personne", async (_, content) => {
+    const { fromB, b } = await diverge();
+    await edit('côté A');
+    const mine = await get();
+    const [conflict] = (await storage.import(fromB)).conflicts;
+    await storage.resolve(conflict, { ...version(mine), content });
+    const merged = await get();
+    expect(merged.content).toBe(content);
+    if (content === 'côté A') expect(merged.updatedAt).toBe(mine.updatedAt);
+    if (content === 'côté B') expect(merged.updatedAt).toBe(conflict.incoming.updatedAt);
+    expect((await storage.import(fromB)).conflicts).toEqual([]);
+    const fromA = await storage.export();
+    await load(b);
+    expect((await storage.import(fromA)).conflicts).toEqual([]);
+    expect(await get()).toMatchObject({ content, updatedAt: merged.updatedAt });
+  });
+
+  it('le même texte des deux côtés ne fait pas de conflit', async () => {
+    const { fromB } = await diverge();
+    await edit('côté B');
+    expect(await storage.import(fromB)).toMatchObject({ unchanged: 1, conflicts: [] });
+  });
+
+  it("retire l'image d'une copie écartée, sauf si le choix la garde", async () => {
+    const pixels = `data:image/png;base64,${Buffer.from('neuve').toString('base64')}`;
+    const file = (at: string) =>
+      JSON.stringify({
+        notes: [note('a', { content: '![](image:9)', updatedAt: at })],
+        images: [{ id: 9, noteId: 'a', name: 'n.png', createdAt: at, data: pixels }],
+      });
+    await db.notes.add(note('a', { content: 'local' }));
+    let [c] = (await storage.import(file('2025-05-01T00:00:00.000Z'))).conflicts;
+    expect(await db.images.count()).toBe(1);
+    await storage.resolve(c, null);
+    expect(await db.images.count()).toBe(0);
+    [c] = (await storage.import(file('2025-05-01T00:00:00.000Z'))).conflicts;
+    await storage.resolve(c, version(c.incoming));
+    expect(await db.images.count()).toBe(1);
+    expect((await get()).content).toBe(`![](image:${c.images[0]})`);
+  });
+});
+
+describe('renommage', () => {
+  const rename = async (id: string, ...titles: string[]) => {
+    for (const title of titles) await storage.update(id, { title });
+    return storage.syncLinks();
+  };
+  const content = async (id: string) => (await db.notes.get(id))!.content;
+
+  it('corrige les liens partout, corbeille comprise, sans toucher au code ni aux titres intermédiaires', async () => {
+    await db.notes.bulkAdd([
+      note('Plan'),
+      note('P', { content: 'autre' }),
+      note('b', { content: '[[plan]] [[[K] Plan]] `[[Plan]]` [[P]]' }),
+      note('t', { content: '[[Plan]]', deletedAt: '2025-01-02T00:00:00.000Z' }),
+    ]);
+    await rename('Plan', 'P', 'Pr', 'Projet'); // « P » est aussi le titre d'une autre note
+    expect(await content('b')).toBe('[[Projet]] [[[K] Projet]] `[[Plan]]` [[P]]');
+    expect(await content('t')).toBe('[[Projet]]');
+    expect((await db.notes.get('b'))!.updatedAt > note('b').updatedAt).toBe(true);
+    expect((await db.notes.get('Plan'))!.renamedFrom).toBeUndefined();
+    expect(await storage.syncLinks()).toEqual([]);
+  });
+
+  it("attend un titre utilisable, puis repart de l'ancien", async () => {
+    await db.notes.bulkAdd([note('A'), note('Pris'), note('b', { content: '[[A]]' })]);
+    for (const title of ['', 'Pris', 'x]]y']) {
+      await rename('A', title);
+      expect(await content('b')).toBe('[[A]]');
+    }
+    expect(JSON.parse(await storage.export()).notes[0].renamedFrom).toBeUndefined();
+    await rename('A', 'Z');
+    expect(await content('b')).toBe('[[Z]]');
+  });
+
+  it("laisse les liens quand une autre note porte l'ancien titre, ou pour une note neuve", async () => {
+    await db.notes.bulkAdd([note('A'), note('A2', { title: 'A' }), note('b', { content: '[[A]] [[]] [[Neuf]]' })]);
+    await rename('A', 'Z');
+    const n = await storage.create();
+    await rename(n.id, 'Neuf');
+    await rename(n.id, 'Neuf'); // rien à refaire
+    expect(await content('b')).toBe('[[A]] [[]] [[Neuf]]');
+  });
+
+  it('un titre reçu par import corrige aussi les liens locaux', async () => {
+    await db.notes.bulkAdd([note('a'), note('b', { content: '[[a]]' })]);
+    await storage.import(
+      JSON.stringify({
+        notes: [note('a', { title: 'Reçu', updatedAt: '2025-06-01T00:00:00.000Z', shared: [note('a').updatedAt] })],
+      })
+    );
+    await storage.syncLinks();
+    expect(await content('b')).toBe('[[Reçu]]');
   });
 });

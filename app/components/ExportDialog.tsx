@@ -5,6 +5,7 @@ import { encryptVault } from '../lib/crypto-pen';
 import { download } from '../lib/download';
 import { extractTags } from '../lib/markdown-utils';
 import { inFolder } from '../lib/organize';
+import { markBackup } from '../lib/backup';
 import { noteLabel } from '../lib/kanban';
 import Modal from './Modal';
 import PairDropLink from './PairDropLink';
@@ -67,6 +68,7 @@ export default function ExportDialog({ notes, folders, tags, initialNote, onExpo
       const date = new Date().toISOString().slice(0, 10);
       const name = `portable-notes-${date}${plain ? '' : '.pen'}.json`;
       download(content, type, name);
+      if (scope === 'all') markBackup();
       setDone(new File([content], name, { type }));
     } catch (err) {
       console.error('Erreur export', err);

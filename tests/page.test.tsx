@@ -24,6 +24,8 @@ vi.mock('../app/lib/storage', () => ({
     update: vi.fn(),
     remove: vi.fn(),
     import: vi.fn(),
+    resolve: vi.fn(),
+    syncLinks: vi.fn(async () => []),
     export: vi.fn(),
     listImages: async () => [],
     listFiles: async () => [],
@@ -272,7 +274,7 @@ describe('Page', () => {
 
     it('reconnaît un fichier chiffré et laisse réessayer le mot de passe', async () => {
       const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
-      vi.mocked(storage.import).mockResolvedValue({ added: 2, updated: 0, restored: 1, unchanged: 0 });
+      vi.mocked(storage.import).mockResolvedValue({ added: 2, updated: 0, restored: 1, unchanged: 0, conflicts: [] });
       const box = JSON.stringify(await encryptVault('bon', { notes: [] }));
       render(<Page />);
       await screen.findByText('Travail');
@@ -522,5 +524,104 @@ describe('retour et mindmap', () => {
     fireEvent.keyDown(text, { key: 'Unidentified' });
     fireEvent(text, new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true }));
     expect(text.value).toBe('- un\n- ');
+  });
+});
+
+describe("conflits à l'import", () => {
+  const at = (n: Note, content: string, extra: Partial<Note> = {}) => ({ ...n, content, ...extra });
+  const conflict = (id: string, mine: string, theirs: string, extra: Partial<Note> = {}) => {
+    const n = note(id, `Note ${id}`, '');
+    return { local: at(n, mine), incoming: at(n, theirs, extra), images: [], files: [] };
+  };
+  const start = async (...conflicts: ReturnType<typeof conflict>[]) => {
+    vi.mocked(storage.resolve).mockReset();
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    vi.mocked(storage.import).mockResolvedValue({ added: 1, updated: 0, restored: 0, unchanged: 0, conflicts });
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    pick(/Importer/, '{"notes":[]}');
+    await screen.findByRole('dialog');
+    return alert;
+  };
+  const group = (n: number) => within(screen.getByRole('group', { name: `Différence ${n}` }));
+
+  it('un choix par différence, puis le bilan', async () => {
+    const alert = await start(conflict('x', 'a\nb\nc\nd', 'a\nB\nc\nD', { title: 'Autre' }));
+    const apply = screen.getByText(/^Appliquer/) as HTMLButtonElement;
+    fireEvent.click(group(1).getByTitle('Prendre ce côté')); // titre
+    fireEvent.click(group(2).getByTitle('Garder ce côté'));
+    expect(apply.disabled).toBe(true);
+    fireEvent.click(screen.getAllByText('Garder les deux')[1]);
+    expect(apply.textContent).toBe('Appliquer (3/3)');
+    fireEvent.click(apply);
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('1 fusionnée(s), 0 passée(s)')));
+    expect(vi.mocked(storage.resolve).mock.calls[0][1]).toMatchObject({ title: 'Autre', content: 'a\nb\nc\nd\nD' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('passer une note, puis tout remplacer après confirmation', async () => {
+    const list = ['x', 'y', 'z'].map((id) => conflict(id, 'mien', 'importé'));
+    const alert = await start(...list);
+    fireEvent.click(screen.getByText('Passer'));
+    await screen.findByText(/Encore 2 notes/);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    fireEvent.click(screen.getByText('Tout remplacer'));
+    expect(storage.resolve).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Tout remplacer'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('2 fusionnée(s), 1 passée(s)')));
+    expect(vi.mocked(storage.resolve).mock.calls.map((c) => c[1]?.content)).toEqual([undefined, 'importé', 'importé']);
+    confirm.mockRestore();
+  });
+
+  it('fermer la fenêtre passe tout le reste', async () => {
+    const alert = await start(conflict('x', '1', '2'), conflict('y', '1', '2'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('0 fusionnée(s), 2 passée(s)')));
+    expect(vi.mocked(storage.resolve).mock.calls.map((c) => c[1])).toEqual([null, null]);
+  });
+});
+
+describe('état du coffre', () => {
+  afterEach(() => {
+    localStorage.clear();
+    Reflect.deleteProperty(navigator, 'storage');
+  });
+
+  it("date l'export complet, pas celui d'une seule note", async () => {
+    localStorage.clear();
+    URL.createObjectURL = () => 'blob:x';
+    render(<Page />);
+    await screen.findByText('Export complet : jamais');
+    const run = async () => {
+      const dialog = within(screen.getByRole('dialog'));
+      fireEvent.click(dialog.getByLabelText(/clair|chiffr/i, { selector: '[type=checkbox]' }));
+      fireEvent.click(dialog.getByText(/^Exporter/, { selector: 'button' }));
+      await screen.findByText('Fichier prêt à envoyer');
+      fireEvent.click(screen.getByTitle('Fermer'));
+    };
+    fireEvent.click(screen.getAllByTitle('Exporter cette note')[0]);
+    await run();
+    expect(screen.getByText('Export complet : jamais')).toBeTruthy();
+    fireEvent.click(screen.getByText('Export complet : jamais'));
+    await run();
+    expect(screen.getByText(`Export complet : ${new Date().toLocaleDateString('fr-FR')}`)).toBeTruthy();
+  });
+
+  it('demande la protection une seule fois, puis laisse un bouton', async () => {
+    localStorage.clear();
+    const persist = vi.fn(async () => false);
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: { persist, persisted: async () => false } });
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const { unmount } = render(<Page />);
+    await waitFor(() => expect(persist).toHaveBeenCalledTimes(1));
+    unmount();
+    render(<Page />);
+    const button = await screen.findByText('🛡️ Protéger');
+    expect(persist).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('refuse')));
+    persist.mockResolvedValue(true);
+    fireEvent.click(button);
+    expect(await screen.findByText('🛡️ protégé')).toBeTruthy();
   });
 });

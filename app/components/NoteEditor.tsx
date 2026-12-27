@@ -25,6 +25,8 @@ type Props = {
   setDraft: React.Dispatch<React.SetStateAction<Note | null>>;
   deleteNote: () => void;
   onOpenNote: (slug: string) => void;
+  /** Titre fini : les liens vers cette note peuvent le suivre. */
+  onTitleDone: () => void;
   /** Notes du coffre, pour situer celle-ci dans son index et sa mindmap. */
   notes: Note[];
   onOpen: (n: Note) => void;
@@ -64,6 +66,7 @@ export default function NoteEditor({
   setDraft,
   deleteNote,
   onOpenNote,
+  onTitleDone,
   notes,
   onOpen,
   onBack,
@@ -233,6 +236,7 @@ export default function NoteEditor({
         <input
           value={draft.title}
           onChange={(e) => setDraft((d) => d && { ...d, title: e.target.value })}
+          onBlur={onTitleDone}
           placeholder="Titre..."
           className="flex-1 min-w-0 bg-transparent focus:outline-none"
         />

@@ -1,7 +1,8 @@
 // app/page.tsx
 'use client';
-import { useState, useMemo } from 'react';
-import { storage, type ImportResult } from './lib/storage';
+import { useState, useMemo, useRef } from 'react';
+import { storage, type Conflict, type ImportResult } from './lib/storage';
+import type { Version } from './lib/diff';
 import type { Note, ImageData, FileData, Stage } from './types';
 import { extractTags, findNote } from './lib/markdown-utils';
 import { CARD_TEMPLATE, stageOf } from './lib/kanban';
@@ -13,12 +14,13 @@ import Sidebar, { type SidebarView } from './components/Sidebar';
 import Board from './components/Board';
 import type { CardPatch } from './components/CardSheet';
 import NoteEditor from './components/NoteEditor';
+import ConflictDialog from './components/ConflictDialog';
 import ExportDialog from './components/ExportDialog';
 import PasswordDialog from './components/PasswordDialog';
 
 export default function Page() {
   const {
-    notes, trash, refresh, active, setActive, draft, setDraft, flush,
+    notes, trash, refresh, active, setActive, draft, setDraft, flush, syncLinks,
     search, setSearch, folder, setFolder, sort, setSort, filtered,
   } = useVault();
 
@@ -28,6 +30,15 @@ export default function Page() {
   const [sidebarView, setSidebarView] = useState<SidebarView>('notes');
   const [exporting, setExporting] = useState<{ note: string | null } | null>(null);
   const [locked, setLocked] = useState<PenContainerV1 | null>(null); // fichier à déchiffrer
+
+  /** Import en attente de choix, note par note. */
+  const [merging, setMerging] = useState<{
+    result: ImportResult;
+    queue: Conflict[];
+    merged: number;
+    skipped: number;
+  } | null>(null);
+  const settling = useRef(false);
 
   const [boardOpen, setBoardOpen] = useState(false);
 
@@ -144,13 +155,35 @@ export default function Page() {
       alert("L'import a échoué : ce fichier n'est pas un export valide. Aucune note n'a été modifiée.");
       return;
     }
+    if (result.conflicts.length) setMerging({ result, queue: result.conflicts, merged: 0, skipped: 0 });
+    else await finishImport(result);
+  };
+  const finishImport = async (result: ImportResult, merged = 0, skipped = 0) => {
+    await syncLinks(); // un titre reçu a pu changer
     const all = await refresh();
     showAll();
     open(all[0] ?? null);
     alert(
       `Import réussi : ${result.added} ajoutée(s), ${result.updated} mise(s) à jour, ` +
-        `${result.restored} sortie(s) de la corbeille, ${result.unchanged} déjà à jour.`
+        `${result.restored} sortie(s) de la corbeille, ${result.unchanged} déjà à jour` +
+        (merged || skipped ? `, ${merged} fusionnée(s), ${skipped} passée(s).` : '.')
     );
+  };
+  /** Règle les premiers conflits de la file, puis termine l'import s'il n'en reste pas. */
+  const settle = async (choices: (Version | null)[]) => {
+    if (!merging || settling.current) return;
+    settling.current = true; // double clic : la même réponse vaudrait pour la suivante
+    try {
+      const { result, queue } = merging;
+      for (const [i, choice] of choices.entries()) await storage.resolve(queue[i], choice);
+      const merged = merging.merged + choices.filter(Boolean).length;
+      const skipped = merging.skipped + choices.filter((c) => !c).length;
+      const left = queue.slice(choices.length);
+      setMerging(left.length ? { result, queue: left, merged, skipped } : null);
+      if (!left.length) await finishImport(result, merged, skipped);
+    } finally {
+      settling.current = false;
+    }
   };
   const importFile = async (file: File | null) => {
     if (!file) return;
@@ -260,6 +293,7 @@ export default function Page() {
             noteTitles={noteTitles}
             allTags={allTags}
             onOpenNote={openNote}
+            onTitleDone={syncLinks}
             notes={notes}
             onOpen={open}
             onBack={history.canGoBack ? () => window.history.back() : undefined}
@@ -280,6 +314,21 @@ export default function Page() {
           initialNote={exporting.note}
           onExport={exportNotes}
           onClose={() => setExporting(null)}
+        />
+      )}
+      {merging && (
+        <ConflictDialog
+          key={`${merging.queue[0].local.id}/${merging.queue.length}`}
+          conflict={merging.queue[0]}
+          left={merging.queue.length}
+          onResolve={(choice) => settle([choice])}
+          onSkipAll={() => settle(merging.queue.map(() => null))}
+          onReplaceAll={() => {
+            const n = merging.queue.length;
+            if (confirm(`Remplacer ${n} note(s) de cet appareil par celles du fichier ? Vos versions seront perdues.`)) {
+              void settle(merging.queue.map((c) => c.incoming));
+            }
+          }}
         />
       )}
       {locked && (

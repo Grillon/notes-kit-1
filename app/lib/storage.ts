@@ -1,7 +1,9 @@
 'use client';
 import Dexie, { Table } from 'dexie';
 import type { Note, ImageData } from '../types';
+import { sameVersion, type Version } from './diff';
 import { priorityOf, stageOf } from './kanban';
+import { extractTags, noteSlug, renameLinks, wikiLinks } from './markdown-utils';
 
 /* === Type pour les fichiers === */
 export interface FileData {
@@ -83,13 +85,14 @@ async function findExisting<T extends ImageData | FileData>(
   return known;
 }
 
-/** Ajoute les pièces absentes et renvoie la table « id exporté → id local ». */
+/** Ajoute les pièces absentes. ids : « id exporté → id local ». */
 async function addAttachments<T extends ImageData | FileData>(
   table: Table<T, number>,
   incoming: Exported<T>[],
   known: Map<Exported<T>, number>
-): Promise<Map<number, number>> {
+) {
   const ids = new Map<number, number>();
+  const added: { id: number; noteId: string }[] = [];
   for (const item of incoming) {
     let localId = known.get(item);
     if (localId === undefined) {
@@ -97,10 +100,11 @@ async function addAttachments<T extends ImageData | FileData>(
       // L'id d'origine n'est gardé que s'il est libre dans cette base.
       if (row.id !== undefined && (await table.get(row.id))) delete row.id;
       localId = await table.add(row);
+      added.push({ id: localId, noteId: item.noteId });
     }
     if (item.id !== undefined) ids.set(item.id, localId);
   }
-  return ids;
+  return { ids, added };
 }
 
 /** Pièces citées par une note : { image: {3}, file: {1} } */
@@ -112,8 +116,31 @@ function attachmentRefs(note: Note) {
   return refs;
 }
 
-/** Bilan d'un import, en nombre de notes. */
-export type ImportResult = { added: number; updated: number; restored: number; unchanged: number };
+/** Note modifiée des deux côtés : à l'utilisateur de choisir. */
+export type Conflict = {
+  local: Note;
+  incoming: Note;
+  /** Pièces arrivées avec la copie importée. */
+  images: number[];
+  files: number[];
+};
+
+/** Bilan d'un import, en nombre de notes, et les conflits à régler. */
+export type ImportResult = {
+  added: number;
+  updated: number;
+  restored: number;
+  unchanged: number;
+  conflicts: Conflict[];
+};
+
+/** Réunit des historiques d'échange, les plus anciens oubliés au-delà de 200. */
+const lineage = (...lists: (string[] | undefined)[]): string[] =>
+  [...new Set(lists.flatMap((l) => l ?? []))].sort().slice(-200);
+
+/** Titre à retenir quand une note en change, pour corriger ensuite ses liens. */
+const renamed = (note: Note, title: string) =>
+  note.renamedFrom ?? (title === note.title ? undefined : note.title);
 
 /* === Storage API principale === */
 export const storage = {
@@ -157,10 +184,48 @@ export const storage = {
     return db.transaction('rw', db.notes, async () => {
       const note = await db.notes.get(id);
       if (!note) return undefined;
-      const updated = { ...note, ...patch, updatedAt: new Date().toISOString() };
+      const renamedFrom = renamed(note, patch.title ?? note.title);
+      const updated = {
+        ...note,
+        ...patch,
+        ...(renamedFrom !== undefined && { renamedFrom }),
+        updatedAt: new Date().toISOString(),
+      };
       await db.notes.put(updated);
       return updated;
     });
+  },
+
+  /**
+   * Corrige les liens vers les notes renommées. À appeler une fois le titre fini :
+   * un titre en cours de frappe peut être celui d'une autre note.
+   */
+  async syncLinks(): Promise<{ from: string; to: string }[]> {
+    const applied: { from: string; to: string }[] = [];
+    await db.transaction('rw', db.notes, async () => {
+      const all = await db.notes.toArray();
+      for (const note of all.filter((n) => n.renamedFrom !== undefined)) {
+        const from = noteSlug(note.renamedFrom!);
+        const to = note.title.trim();
+        const named = (slug: string) =>
+          all.some((n) => n.id !== note.id && !n.deletedAt && noteSlug(n.title) === slug);
+        // Une autre note porte encore l'ancien titre : les liens la désignent.
+        if (from && from !== noteSlug(to) && !named(from)) {
+          const links = wikiLinks(`[[${to}]]`);
+          // Titre vide, déjà pris ou impossible à écrire en lien : on attend le suivant.
+          if (!to || named(noteSlug(to)) || links.length !== 1 || links[0] !== to) continue;
+          for (const other of all) {
+            const content = renameLinks(other.content, from, to);
+            if (content === other.content) continue;
+            other.content = content;
+            await db.notes.update(other.id, { content, updatedAt: new Date().toISOString() });
+          }
+          applied.push({ from, to });
+        }
+        await db.notes.update(note.id, { renamedFrom: undefined });
+      }
+    });
+    return applied;
   },
 
   /**
@@ -197,9 +262,18 @@ export const storage = {
    * celles qu'elles citent. La corbeille n'est jamais exportée.
    */
   async export(ids?: string[]): Promise<string> {
-    const live = await storage.list();
     const wanted = ids && new Set(ids);
-    const notes = wanted ? live.filter((n) => wanted.has(n.id)) : live;
+    // Retenir la version qui sort : une copie qui en descend reviendra sans conflit.
+    await db.notes
+      .filter((n) => !n.deletedAt && (!wanted || wanted.has(n.id)))
+      .modify((n) => {
+        n.shared = lineage(n.shared, [n.updatedAt]);
+      });
+    const live = await storage.list();
+    const notes = (wanted ? live.filter((n) => wanted.has(n.id)) : live).map((n) => ({
+      ...n,
+      renamedFrom: undefined, // affaire interne à ce coffre
+    }));
     const exported = new Set(notes.map((n) => n.id));
     const known = new Set(await db.notes.toCollection().primaryKeys());
 
@@ -236,13 +310,17 @@ export const storage = {
     return JSON.stringify({ notes, images, files }, null, 2);
   },
 
-  /* === IMPORT (fusion intelligente, ne remplace pas tout) === */
+  /**
+   * Importe un export. Une copie qui descend de la version locale la remplace,
+   * une copie plus ancienne est ignorée. Modifiée des deux côtés, ou d'histoire
+   * inconnue, la note locale reste intacte et le conflit est rendu à l'appelant.
+   */
   async import(json: string): Promise<ImportResult> {
     const { notes, images = [], files = [] } = JSON.parse(json);
     if (!Array.isArray(notes) || notes.some((n) => typeof n?.id !== 'string')) {
       throw new Error("Ce fichier n'est pas un export de Portable Notes");
     }
-    const result: ImportResult = { added: 0, updated: 0, restored: 0, unchanged: 0 };
+    const result: ImportResult = { added: 0, updated: 0, restored: 0, unchanged: 0, conflicts: [] };
 
     // Lire un Blob dans une transaction IndexedDB la fermerait : les pièces
     // jointes déjà présentes sont donc repérées avant de l'ouvrir.
@@ -250,24 +328,17 @@ export const storage = {
     const knownFiles = await findExisting(db.files, files);
 
     await db.transaction('rw', db.notes, db.images, db.files, async () => {
-      const imageIds = await addAttachments(db.images, images, knownImages);
-      const fileIds = await addAttachments(db.files, files, knownFiles);
+      const newImages = await addAttachments(db.images, images, knownImages);
+      const newFiles = await addAttachments(db.files, files, knownFiles);
 
       for (const note of notes) {
         const existing = await db.notes.get(note.id);
         // Importer une note mise à la corbeille, c'est vouloir la retrouver.
         if (existing?.deletedAt) await db.notes.update(note.id, { deletedAt: undefined });
-        if (
-          existing &&
-          new Date(note.updatedAt).getTime() <= new Date(existing.updatedAt).getTime()
-        ) {
-          result[existing.deletedAt ? 'restored' : 'unchanged']++;
-          continue;
-        }
         const content = String(note.content ?? '').replace(
           ATTACHMENT_REF,
           (match: string, prefix: string, kind: string, id: string) => {
-            const newId = (kind === 'image' ? imageIds : fileIds).get(Number(id));
+            const newId = (kind === 'image' ? newImages : newFiles).ids.get(Number(id));
             return newId === undefined ? match : `${prefix}${kind}:${newId}`;
           }
         );
@@ -276,7 +347,7 @@ export const storage = {
         // Sans étape indiquée, la carte locale le reste ; null l'a retirée du tableau.
         const stage = note.stage === undefined ? existing?.stage : (stageOf(note.stage)?.id ?? null);
         const priority = note.priority === undefined ? existing?.priority : priorityOf(note.priority).id;
-        await db.notes.put({
+        const incoming: Note = {
           ...note,
           ...kept,
           ...(stage !== undefined && { stage }),
@@ -284,11 +355,77 @@ export const storage = {
           title: String(note.title ?? ''),
           content,
           deletedAt: undefined,
-        });
-        result[!existing ? 'added' : existing.deletedAt ? 'restored' : 'updated']++;
+          renamedFrom: existing && renamed(existing, String(note.title ?? '')),
+          shared: lineage(existing?.shared, note.shared, [note.updatedAt]),
+        };
+        if (!existing) {
+          await db.notes.put(incoming);
+          result.added++;
+          continue;
+        }
+        const back = existing.deletedAt ? 'restored' : null;
+        if (sameVersion(existing, incoming)) {
+          const updatedAt = [existing.updatedAt, incoming.updatedAt].sort()[1];
+          await db.notes.update(note.id, {
+            updatedAt,
+            shared: lineage(incoming.shared, [existing.updatedAt]),
+          });
+          result[back ?? 'unchanged']++;
+        } else if (note.shared?.includes(existing.updatedAt)) {
+          await db.notes.put(incoming);
+          result[back ?? 'updated']++;
+        } else if (existing.shared?.includes(note.updatedAt)) {
+          result[back ?? 'unchanged']++;
+        } else {
+          if (back) result.restored++;
+          const mine = (list: { id: number; noteId: string }[]) =>
+            list.filter((a) => a.noteId === note.id).map((a) => a.id);
+          result.conflicts.push({
+            local: { ...existing, deletedAt: undefined },
+            incoming,
+            images: mine(newImages.added),
+            files: mine(newFiles.added),
+          });
+        }
       }
     });
     return result;
+  },
+
+  /**
+   * Règle un conflit avec la version choisie. null : on passe, rien n'est retenu
+   * et la question reviendra au prochain import.
+   */
+  async resolve({ local, incoming, images, files }: Conflict, choice: Version | null) {
+    await db.transaction('rw', db.notes, db.images, db.files, async () => {
+      const current = await db.notes.get(local.id);
+      if (current && choice) {
+        const shared = lineage(local.shared, incoming.shared, [local.updatedAt, incoming.updatedAt]);
+        // Un côté gardé tel quel garde sa date : les appareils tombent d'accord.
+        if (sameVersion(choice, current)) await db.notes.update(local.id, { shared });
+        else if (sameVersion(choice, incoming)) await db.notes.put({ ...incoming, shared });
+        else {
+          await db.notes.put({
+            ...current,
+            ...choice,
+            tags: extractTags(choice.content),
+            renamedFrom: renamed(current, choice.title),
+            updatedAt: new Date().toISOString(),
+            shared,
+          });
+        }
+      }
+      if (choice && !sameVersion(choice, local)) return;
+      // Copie écartée : ses pièces ne servent que si une note les cite.
+      const cited = { image: new Set<number>(), file: new Set<number>() };
+      await db.notes.each((n) => {
+        const refs = attachmentRefs(n);
+        refs.image.forEach((id) => cited.image.add(id));
+        refs.file.forEach((id) => cited.file.add(id));
+      });
+      await db.images.bulkDelete(images.filter((id) => !cited.image.has(id)));
+      await db.files.bulkDelete(files.filter((id) => !cited.file.has(id)));
+    });
   },
 
   /* === IMAGES === */
