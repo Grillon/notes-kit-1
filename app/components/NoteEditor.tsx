@@ -13,8 +13,10 @@ import { useObjectURLs } from '../hooks/useObjectURLs';
 import { remarkDownloads } from '../lib/remarkDownloads';
 import { continueLine, type Edit } from '../lib/markdown-edit';
 import MindMap from './MindMap';
+import { currentPlan } from '../lib/plan';
+import PlanSheet from './PlanSheet';
 import NoteIndex from './NoteIndex';
-import { stepLines, toggleStep } from '../lib/kanban';
+import { notePrefix, stepLines, toggleStep } from '../lib/kanban';
 import { rehypeSteps } from '../lib/rehypeSteps';
 import CardSheet, { type CardPatch } from './CardSheet';
 import NoteToolbar from './NoteToolbar';
@@ -34,6 +36,8 @@ type Props = {
   onBack?: () => void;
   /** Note enregistrée, si elle est une carte du kanban. */
   card: Note | null;
+  /** Note enregistrée, si elle est au planning annuel. */
+  goal: Note | null;
   onCardChange: (patch: CardPatch) => void;
   onShowBoard: () => void;
   folder: string;
@@ -71,6 +75,7 @@ export default function NoteEditor({
   onOpen,
   onBack,
   card,
+  goal,
   onCardChange,
   onShowBoard,
   folder,
@@ -221,7 +226,7 @@ export default function NoteEditor({
   };
 
   if (!draft) return <div className="text-gray-500">Aucune note sélectionnée</div>;
-  const shown = { ...draft, stage: card?.stage };
+  const shown = { ...draft, stage: card?.stage, plan: goal?.plan };
 
   return (
     <>
@@ -232,7 +237,9 @@ export default function NoteEditor({
             ←
           </button>
         )}
-        {card && <span className="text-gray-400" title="Carte du kanban">[K]</span>}
+        {(card || goal) && (
+          <span className="text-gray-400" title="P : planning, K : kanban">{notePrefix(shown)}</span>
+        )}
         <input
           value={draft.title}
           onChange={(e) => setDraft((d) => d && { ...d, title: e.target.value })}
@@ -242,6 +249,7 @@ export default function NoteEditor({
         />
       </div>
 
+      {goal && <PlanSheet note={goal} onChange={onCardChange} onBack={card ? undefined : onShowBoard} />}
       {card && <CardSheet card={card} onChange={onCardChange} onBack={onShowBoard} />}
 
       {/* === Toolbar === */}
@@ -262,6 +270,7 @@ export default function NoteEditor({
         onRemoveImage={handleRemoveImage}
         onRemoveFile={handleRemoveFile}
         onAddToBoard={card ? undefined : () => onCardChange({ stage: 'todo' })}
+        onAddToPlan={goal ? undefined : () => onCardChange({ plan: currentPlan() })}
       />
 
       {/* --- Pied --- */}

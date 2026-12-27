@@ -91,12 +91,13 @@ export function highlight(line: string, other: string | undefined): [string, str
 }
 
 /** Ce que l'on compare d'une note. */
-export type Version = Pick<Note, 'title' | 'content' | 'stage' | 'priority'>;
+export type Version = Pick<Note, 'title' | 'content' | 'stage' | 'priority' | 'plan'>;
 
 export const differs = {
   title: (a: Version, b: Version) => a.title !== b.title,
   content: (a: Version, b: Version) => a.content !== b.content,
   stage: (a: Version, b: Version) => (a.stage ?? null) !== (b.stage ?? null),
+  plan: (a: Version, b: Version) => (a.plan ?? null) !== (b.plan ?? null),
   // La priorité d'une simple note ne se voit nulle part.
   priority: (a: Version, b: Version) =>
     !!(a.stage || b.stage) && (a.priority ?? 'normal') !== (b.priority ?? 'normal'),

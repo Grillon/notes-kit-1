@@ -635,3 +635,82 @@ describe('état du coffre', () => {
     expect(await screen.findByText('🛡️ protégé')).toBeTruthy();
   });
 });
+
+describe('planning annuel', () => {
+  const year = new Date().getFullYear();
+  const goal = { ...note('g', 'SASU', ''), plan: `${year}-T1` };
+  const region = (name: string) => within(screen.getByRole('region', { name }));
+  const openBoard = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /Kanban$/ }));
+    await screen.findByRole('heading', { name: 'Kanban' });
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(storage.update).mockReset();
+    vi.mocked(storage.create).mockReset();
+    vi.mocked(storage.list).mockResolvedValue([note('a', 'Courses', 'pommes'), goal]);
+  });
+
+  it("change d'année et crée un objectif avec son modèle", async () => {
+    render(<Page />);
+    await openBoard();
+    expect(region(`T1 ${year}`).getByText('SASU')).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Année suivante'));
+    expect(region(`T1 ${year + 1}`).queryByText('SASU')).toBeNull();
+    fireEvent.click(screen.getByTitle('Nouvel objectif : T3'));
+    const input = screen.getByLabelText("Titre de l'objectif");
+    fireEvent.change(input, { target: { value: 'Japon' } });
+    fireEvent.submit(input);
+    await waitFor(() => expect(storage.create).toHaveBeenCalled());
+    expect(vi.mocked(storage.create).mock.calls[0][1]).toEqual({
+      title: 'Japon',
+      plan: `${year + 1}-T3`,
+      content: expect.stringContaining('## Résultats attendus'),
+    });
+  });
+
+  it("garde l'année affichée en revenant d'une note, et se replie", async () => {
+    vi.mocked(storage.list).mockResolvedValue([{ ...goal, plan: `${year + 1}-T2` }]);
+    render(<Page />);
+    await openBoard();
+    fireEvent.click(screen.getByTitle('Année suivante'));
+    fireEvent.click(region(`T2 ${year + 1}`).getByText('SASU'));
+    fireEvent.click(await screen.findByText('← Planning'));
+    fireEvent.click(await screen.findByText(`🎯 Planning ${year + 1}`));
+    expect(screen.queryByRole('region', { name: `T2 ${year + 1}` })).toBeNull();
+    expect(screen.getByText('1 objectif')).toBeTruthy();
+  });
+
+  it("dépose un objectif sur un trimestre ou sur une étape du kanban", async () => {
+    render(<Page />);
+    await openBoard();
+    const drop = (name: string) => {
+      const data = new Map<string, string>();
+      const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? '' };
+      fireEvent.dragStart(region(`T1 ${year}`).getByRole('button', { name: /SASU/ }), { dataTransfer });
+      fireEvent.drop(screen.getByRole('region', { name }), { dataTransfer });
+    };
+    drop(`T1 ${year}`); // reposé au même endroit
+    drop(`T4 ${year}`);
+    drop('En cours');
+    await waitFor(() => expect(storage.update).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(storage.update).mock.calls).toEqual([
+      ['g', { plan: `${year}-T4` }],
+      ['g', { stage: 'doing' }],
+    ]);
+  });
+
+  it('ajoute la note ouverte au planning, la reporte et la retire', async () => {
+    const { currentPlan } = await import('../app/lib/plan');
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    fireEvent.click(screen.getByText('+ 🎯'));
+    await waitFor(() => expect(storage.update).toHaveBeenLastCalledWith('a', { plan: currentPlan() }));
+    fireEvent.click(screen.getByText(`[P${String(year).slice(2)}] SASU`));
+    fireEvent.change(await screen.findByLabelText('Année'), { target: { value: String(year + 1) } });
+    await waitFor(() => expect(storage.update).toHaveBeenLastCalledWith('g', { plan: `${year + 1}-T1` }));
+    expect(screen.queryByText('+ 🎯')).toBeNull();
+    fireEvent.click(screen.getByText('Retirer du planning'));
+    await waitFor(() => expect(storage.update).toHaveBeenLastCalledWith('g', { plan: null }));
+  });
+});

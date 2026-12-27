@@ -2,6 +2,7 @@ import type { Note, Priority, Stage } from '../types';
 import { day } from './dates';
 import type { Edit } from './markdown-edit';
 import { codeRows } from './markdown-utils';
+import { planOf } from './plan';
 
 /** Colonnes, de gauche à droite. Classes entières : Tailwind les lit telles quelles. */
 export const STAGES: { id: Stage; label: string; frame: string; text: string }[] = [
@@ -22,11 +23,17 @@ export const stageOf = (value: unknown) => STAGES.find((s) => s.id === value);
 export const priorityOf = (value: unknown) =>
   PRIORITIES.find((p) => p.id === value) ?? PRIORITIES[1];
 
+/** [P27] pour un objectif de 2027, [K] pour une carte, les deux au besoin. */
+export function notePrefix(n: Pick<Note, 'stage' | 'plan'>): string {
+  const plan = planOf(n.plan);
+  return `${plan ? `[P${String(plan.year).slice(2)}]` : ''}${stageOf(n.stage) ? '[K]' : ''}`;
+}
+
 /**
- * Titre affiché hors du tableau : [K] distingue une carte d'une simple note.
+ * Titre affiché hors du tableau, avec le préfixe qui le distingue d'une simple note.
  * Le préfixe n'est pas enregistré, pour que les liens [[Titre]] restent valides.
  */
-export const noteLabel = (n: Note) => `${stageOf(n.stage) ? '[K] ' : ''}${n.title || '(sans titre)'}`;
+export const noteLabel = (n: Note) => `${notePrefix(n)} ${n.title || '(sans titre)'}`.trimStart();
 
 /** Cartes d'une étape : priorité haute en premier, puis modification la plus récente. */
 export const cardsIn = (notes: Note[], stage: Stage): Note[] =>

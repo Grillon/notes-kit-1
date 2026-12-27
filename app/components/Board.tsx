@@ -4,7 +4,11 @@ import type { Note, Stage } from '../types';
 import type { FolderFilter } from '../lib/organize';
 import { STAGES, cardsIn, priorityOf } from '../lib/kanban';
 import { useHandleDrag } from '../hooks/useHandleDrag';
+import { planOf } from '../lib/plan';
+import type { CardPatch } from './CardSheet';
 import FolderSelect from './FolderSelect';
+import TitleForm from './TitleForm';
+import YearPlan from './YearPlan';
 
 type Props = {
   /** Notes du dossier affiché : les cartes, et celles qui peuvent le devenir. */
@@ -14,7 +18,11 @@ type Props = {
   setFolder: (f: FolderFilter) => void;
   onOpen: (n: Note) => void;
   onCreate: (stage: Stage, title: string) => void;
-  onMove: (id: string, stage: Stage) => void;
+  onCreateGoal: (plan: string, title: string) => void;
+  onMove: (id: string, patch: CardPatch) => void;
+  /** Année affichée du planning. */
+  year: number;
+  setYear: (year: number) => void;
 };
 
 /** Type propre aux cartes : un fichier ou un texte glissé ici est ignoré. */
@@ -30,16 +38,67 @@ const savedLayout = () => {
   }
 };
 
-export default function Board({ notes, folders, folder, setFolder, onOpen, onCreate, onMove }: Props) {
+export default function Board({
+  notes, folders, folder, setFolder, onOpen, onCreate, onCreateGoal, onMove, year, setYear,
+}: Props) {
   const [shown, setShown] = useState<Stage>('todo'); // colonne affichée sur mobile
   const [vertical, setVertical] = useState(savedLayout); // mobile seulement
-  const [over, setOver] = useState<Stage | null>(null); // colonne survolée par une carte
+  const [over, setOver] = useState<string | null>(null); // étape ou trimestre survolé
   const [adding, setAdding] = useState<Stage | null>(null); // colonne où l'on nomme une carte
-  const [title, setTitle] = useState('');
-  const move = (id: string, stage: Stage) => {
-    if (notes.find((n) => n.id === id)?.stage !== stage) onMove(id, stage);
+  /** Dépose une note sur une étape du kanban ou un trimestre du planning. */
+  const move = (id: string, target: string) => {
+    const patch: CardPatch = planOf(target) ? { plan: target } : { stage: target as Stage };
+    const note = notes.find((n) => n.id === id);
+    if (note && (patch.plan ? note.plan !== target : note.stage !== target)) onMove(id, patch);
   };
-  const touch = useHandleDrag<Note>((n, stage) => move(n.id, stage as Stage));
+  const touch = useHandleDrag<Note>((n, target) => move(n.id, target));
+  const isOver = (target: string) => over === target || touch.over === target;
+  const dropZone = (target: string) => ({
+    'data-drop': target,
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes(CARD)) return;
+      e.preventDefault(); // autorise le dépôt
+      setOver(target);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      const id = e.dataTransfer.getData(CARD);
+      setOver(null);
+      if (!id) return;
+      e.preventDefault();
+      move(id, target);
+    },
+  });
+  // Pas un <button> : Firefox ne sait pas les faire glisser.
+  const dragSource = (n: Note) => ({
+    role: 'button',
+    tabIndex: 0,
+    draggable: true,
+    style: touch.drag?.item.id === n.id ? { opacity: 0.4 } : undefined,
+    onDragStart: (e: React.DragEvent) => {
+      if (touch.isDragging()) return e.preventDefault(); // déjà pris par la poignée
+      e.dataTransfer.setData(CARD, n.id);
+      e.dataTransfer.effectAllowed = 'move';
+    },
+    onDragEnd: () => setOver(null),
+    onClick: () => onOpen(n),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      onOpen(n);
+    },
+  });
+  const grip = (n: Note, title: string) => (
+    <span
+      {...touch.handle(n)}
+      title={title}
+      className="md:hidden float-right -m-2 ml-1 px-4 py-4 text-xl leading-none text-gray-400 touch-none select-none cursor-grab"
+    >
+      ⠿
+    </span>
+  );
   const toggleLayout = () => {
     setVertical(!vertical);
     try {
@@ -64,7 +123,7 @@ export default function Board({ notes, folders, folder, setFolder, onOpen, onCre
             aria-label="Ajouter une note au kanban"
             value=""
             onChange={(e) => {
-              onMove(e.target.value, 'todo');
+              onMove(e.target.value, { stage: 'todo' });
               setShown('todo');
             }}
             className="max-w-48 px-2 py-1 text-sm bg-gray-800 rounded"
@@ -83,6 +142,17 @@ export default function Board({ notes, folders, folder, setFolder, onOpen, onCre
           Vue : {vertical ? 'verticale' : 'horizontale'}
         </button>
       </div>
+
+      <YearPlan
+        notes={notes}
+        year={year}
+        setYear={setYear}
+        onCreate={onCreateGoal}
+        dropZone={dropZone}
+        dragSource={dragSource}
+        grip={(n) => grip(n, 'Glisser vers un autre trimestre')}
+        isOver={isOver}
+      />
 
       {/* Mobile : une colonne à la fois */}
       <div className={`${vertical ? 'hidden' : 'flex'} md:hidden mb-3 border-b border-gray-700 text-sm`}>
@@ -105,24 +175,9 @@ export default function Board({ notes, folders, folder, setFolder, onOpen, onCre
             <section
               key={s.id}
               aria-label={s.label}
-              data-drop={s.id}
-              onDragOver={(e) => {
-                if (!e.dataTransfer.types.includes(CARD)) return;
-                e.preventDefault(); // autorise le dépôt
-                setOver(s.id);
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
-              }}
-              onDrop={(e) => {
-                const id = e.dataTransfer.getData(CARD);
-                setOver(null);
-                if (!id) return;
-                e.preventDefault();
-                move(id, s.id);
-              }}
+              {...dropZone(s.id)}
               className={`${vertical || shown === s.id ? 'flex' : 'hidden'} md:flex flex-col gap-2 ${vertical ? 'min-h-24' : 'min-h-40'} md:min-h-[60vh] md:max-h-[calc(100dvh-7rem)] p-2 rounded-lg ${
-                over === s.id || touch.over === s.id ? 'bg-gray-700' : 'bg-gray-800/50'
+                isOver(s.id) ? 'bg-gray-700' : 'bg-gray-800/50'
               }`}
             >
               <div className="flex items-center justify-between">
@@ -130,10 +185,7 @@ export default function Board({ notes, folders, folder, setFolder, onOpen, onCre
                   {s.label} <span className="text-sm text-gray-400">{cards.length}</span>
                 </h2>
                 <button
-                  onClick={() => {
-                    setTitle('');
-                    setAdding(s.id);
-                  }}
+                  onClick={() => setAdding(s.id)}
                   title={`Nouvelle carte : ${s.label}`}
                   className="px-2 rounded bg-gray-700 hover:bg-gray-600"
                 >
@@ -141,65 +193,22 @@ export default function Board({ notes, folders, folder, setFolder, onOpen, onCre
                 </button>
               </div>
               {adding === s.id && (
-                <form
-                  className="flex gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!title.trim()) return;
-                    onCreate(s.id, title.trim());
-                    setAdding(null);
-                  }}
-                >
-                  <input
-                    autoFocus
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Escape' && setAdding(null)}
-                    onBlur={() => !title.trim() && setAdding(null)}
-                    aria-label="Titre de la carte"
-                    placeholder="Titre de la carte"
-                    className="flex-1 min-w-0 px-2 py-1 bg-gray-900 rounded"
-                  />
-                  <button type="submit" title="Créer la carte" className="px-2 rounded bg-blue-600 hover:bg-blue-500">
-                    ✓
-                  </button>
-                </form>
+                <TitleForm
+                  label="Titre de la carte"
+                  onSubmit={(title) => onCreate(s.id, title)}
+                  onClose={() => setAdding(null)}
+                />
               )}
               <div className="flex-1 min-h-0 space-y-2 overflow-y-auto">
                 {cards.map((n) => {
                   const priority = priorityOf(n.priority);
                   return (
-                    // Pas un <button> : Firefox ne sait pas les faire glisser.
                     <div
                       key={n.id}
-                      role="button"
-                      tabIndex={0}
-                      draggable
-                      onDragStart={(e) => {
-                        if (touch.isDragging()) return e.preventDefault(); // déjà pris par la poignée
-                        e.dataTransfer.setData(CARD, n.id);
-                        e.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragEnd={() => setOver(null)}
-                      onClick={() => onOpen(n)}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter' && e.key !== ' ') return;
-                        e.preventDefault();
-                        onOpen(n);
-                      }}
-                      className={`p-2 rounded border-2 ${s.frame} bg-gray-900 hover:bg-gray-800 cursor-pointer ${
-                        touch.drag?.item.id === n.id ? 'opacity-40' : ''
-                      }`}
+                      {...dragSource(n)}
+                      className={`p-2 rounded border-2 ${s.frame} bg-gray-900 hover:bg-gray-800 cursor-pointer`}
                     >
-                      {vertical && (
-                        <span
-                          {...touch.handle(n)}
-                          title="Glisser vers une autre étape"
-                          className="md:hidden float-right -m-2 ml-1 px-4 py-4 text-xl leading-none text-gray-400 touch-none select-none cursor-grab"
-                        >
-                          ⠿
-                        </span>
-                      )}
+                      {vertical && grip(n, 'Glisser vers une autre étape')}
                       <div className="font-semibold break-words">{n.title || '(sans titre)'}</div>
                       <span className={`inline-block mt-1 px-2 rounded-full text-xs ${priority.badge}`}>
                         {priority.label}

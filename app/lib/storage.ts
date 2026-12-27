@@ -3,6 +3,7 @@ import Dexie, { Table } from 'dexie';
 import type { Note, ImageData } from '../types';
 import { sameVersion, type Version } from './diff';
 import { priorityOf, stageOf } from './kanban';
+import { planOf } from './plan';
 import { extractTags, noteSlug, renameLinks, wikiLinks } from './markdown-utils';
 
 /* === Type pour les fichiers === */
@@ -346,11 +347,13 @@ export const storage = {
         const kept = existing && { pinned: existing.pinned, folder: note.folder ?? existing.folder };
         // Sans étape indiquée, la carte locale le reste ; null l'a retirée du tableau.
         const stage = note.stage === undefined ? existing?.stage : (stageOf(note.stage)?.id ?? null);
+        const plan = note.plan === undefined ? existing?.plan : planOf(note.plan) ? note.plan : null;
         const priority = note.priority === undefined ? existing?.priority : priorityOf(note.priority).id;
         const incoming: Note = {
           ...note,
           ...kept,
           ...(stage !== undefined && { stage }),
+          ...(plan !== undefined && { plan }),
           ...(priority !== undefined && { priority }),
           title: String(note.title ?? ''),
           content,

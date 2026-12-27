@@ -17,6 +17,9 @@ export interface Note {
   // ce qu'un export doit transmettre. Les modifier change updatedAt.
   stage?: Stage | null;
   priority?: Priority;
+  // Planning annuel : « 2027-T1 ». null : retirée du planning. Compte comme une
+  // modification, comme l'étape.
+  plan?: string | null;
   // Versions (updatedAt) déjà sorties de ce coffre ou entrées dedans. Une copie
   // importée qui connaît la version locale en descend : pas de conflit.
   shared?: string[];

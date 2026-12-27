@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import type { Conflict } from '../lib/storage';
 import { diffLines, differs, highlight, mergeLines, type Choice, type Version } from '../lib/diff';
 import { noteLabel, priorityOf, stageOf } from '../lib/kanban';
+import { planLabel } from '../lib/plan';
 import Modal from './Modal';
 
 type Props = {
@@ -27,13 +28,14 @@ const action = 'px-3 py-1 rounded bg-gray-700 hover:bg-gray-600';
 export default function ConflictDialog({ conflict, left, onResolve, onSkipAll, onReplaceAll }: Props) {
   const { local, incoming } = conflict;
   const parts = useMemo(() => diffLines(local.content, incoming.content), [local, incoming]);
-  const fields = (['title', 'stage', 'priority'] as const).filter((f) => differs[f](local, incoming));
+  const fields = (['title', 'stage', 'priority', 'plan'] as const).filter((f) => differs[f](local, incoming));
   const show = {
     title: (v: Version) => v.title || '(sans titre)',
     stage: (v: Version) => stageOf(v.stage)?.label ?? 'Hors du kanban',
     priority: (v: Version) => priorityOf(v.priority).label,
+    plan: (v: Version) => planLabel(v.plan) ?? 'Hors du planning',
   };
-  const labels = { title: 'Titre', stage: 'Étape', priority: 'Priorité' };
+  const labels = { title: 'Titre', stage: 'Étape', priority: 'Priorité', plan: 'Planning' };
   const differences: Difference[] = [
     ...fields.map((f) => ({ label: labels[f], mine: [show[f](local)], theirs: [show[f](incoming)] })),
     ...parts.flatMap((p) => ('mine' in p ? [p] : [])),
@@ -51,6 +53,7 @@ export default function ConflictDialog({ conflict, left, onResolve, onSkipAll, o
       title: side('title').title,
       stage: side('stage').stage,
       priority: side('priority').priority,
+      plan: side('plan').plan,
       content: mergeLines(parts, choices.slice(fields.length) as Choice[]),
     });
   };

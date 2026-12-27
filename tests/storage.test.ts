@@ -538,3 +538,32 @@ describe('renommage', () => {
     expect(await content('b')).toBe('[[Reçu]]');
   });
 });
+
+describe('planning', () => {
+  const importNote = (patch: Partial<Note>) =>
+    storage.import(JSON.stringify({ notes: [note('a', { updatedAt: '2025-06-01T00:00:00.000Z', shared: [note('a').updatedAt], ...patch })] }));
+  const plan = async () => (await db.notes.get('a'))!.plan;
+
+  it("voyage à l'export, et reste quand la copie reçue n'en dit rien", async () => {
+    await db.notes.add(note('a', { plan: '2027-T1' }));
+    expect(JSON.parse(await storage.export()).notes[0].plan).toBe('2027-T1');
+    await importNote({ content: 'neuf' });
+    expect(await db.notes.get('a')).toMatchObject({ content: 'neuf', plan: '2027-T1' });
+  });
+
+  it('suit un report, un retrait, et écarte une valeur illisible', async () => {
+    for (const [received, kept] of [['2028-T2', '2028-T2'], [null, null], ['bientôt', null]] as const) {
+      await db.notes.put(note('a', { plan: '2027-T1' }));
+      await importNote({ plan: received });
+      expect(await plan()).toBe(kept);
+    }
+  });
+
+  it('un trimestre changé des deux côtés est un conflit', async () => {
+    await db.notes.add(note('a', { plan: '2027-T1' }));
+    const { conflicts } = await importNote({ plan: '2027-T3', shared: [] });
+    expect(conflicts).toHaveLength(1);
+    await storage.resolve(conflicts[0], conflicts[0].incoming);
+    expect(await plan()).toBe('2027-T3');
+  });
+});

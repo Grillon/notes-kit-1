@@ -1,7 +1,7 @@
 import type { Note, Priority, Stage } from '../types';
 import { PRIORITIES, STAGES, priorityOf, stageOf } from '../lib/kanban';
 
-export type CardPatch = { stage?: Stage | null; priority?: Priority };
+export type CardPatch = { stage?: Stage | null; priority?: Priority; plan?: string | null };
 
 type Props = {
   card: Note;
