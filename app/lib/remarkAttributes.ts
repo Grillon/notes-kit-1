@@ -84,9 +84,9 @@ function parseAttributes(raw: string): { hProps: Record<string, string>; alt?: s
 
     if (key === 'width' || key === 'height') {
       if (/^\d+(px|%|rem|em|vh|vw)?$/.test(val)) {
-        hProps[key] = val.endsWith('px') || /%|rem|em|vh|vw$/.test(val)
-          ? val
-          : `${val}px`;
+        // En style : l'attribut HTML ignore les unités, et le CSS l'annule.
+        const size = /^\d+$/.test(val) ? `${val}px` : val;
+        hProps.style = (hProps.style || '') + `${key}:${size};`;
       }
       continue;
     }

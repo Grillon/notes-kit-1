@@ -9,13 +9,22 @@ const render = (md: string) =>
 describe('remarkAttributes', () => {
   it('applique la largeur et retire le bloc du texte', () => {
     const html = render('![photo](a.png){width=200px} suite');
-    expect(html).toContain('width="200px"');
+    expect(html).toContain('style="width:200px"');
     expect(html).toContain('suite');
     expect(html).not.toContain('{');
   });
 
   it('ajoute px aux dimensions sans unité', () => {
-    expect(render('![x](a.png){height=50}')).toContain('height="50px"');
+    expect(render('![x](a.png){height=50}')).toContain('style="height:50px"');
+  });
+
+  it('respecte les unités et se combine avec un alignement', () => {
+    const html = render('![x](a.png){width=10rem height=50% align=center}');
+    expect(html).toContain('width:10rem;height:50%;display:block;margin-left:auto');
+  });
+
+  it('ignore un gestionnaire d’événement au lieu de planter', () => {
+    expect(render('![x](a.png){onclick=alert onLoad=x}')).not.toMatch(/onclick|onload/i);
   });
 
   it('ignore une dimension invalide', () => {
@@ -40,7 +49,7 @@ describe('remarkAttributes', () => {
 
   it('lit les attributs placés dans le titre', () => {
     const html = render('![x](a.png "Légende {width=80%}")');
-    expect(html).toContain('width="80%"');
+    expect(html).toContain('style="width:80%"');
     expect(html).toContain('title="Légende"');
   });
 
