@@ -21,6 +21,12 @@ export const stageOf = (value: unknown) => STAGES.find((s) => s.id === value);
 export const priorityOf = (value: unknown) =>
   PRIORITIES.find((p) => p.id === value) ?? PRIORITIES[1];
 
+/**
+ * Titre affiché hors du tableau : [K] distingue une carte d'une simple note.
+ * Le préfixe n'est pas enregistré, pour que les liens [[Titre]] restent valides.
+ */
+export const noteLabel = (n: Note) => `${stageOf(n.stage) ? '[K] ' : ''}${n.title || '(sans titre)'}`;
+
 /** Cartes d'une étape : priorité haute en premier, puis modification la plus récente. */
 export const cardsIn = (notes: Note[], stage: Stage): Note[] =>
   notes

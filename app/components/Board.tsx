@@ -12,7 +12,7 @@ type Props = {
   folder: FolderFilter;
   setFolder: (f: FolderFilter) => void;
   onOpen: (n: Note) => void;
-  onCreate: (stage: Stage) => void;
+  onCreate: (stage: Stage, title: string) => void;
   onMove: (id: string, stage: Stage) => void;
 };
 
@@ -22,6 +22,8 @@ const CARD = 'application/x-portable-notes-card';
 export default function Board({ notes, folders, folder, setFolder, onOpen, onCreate, onMove }: Props) {
   const [shown, setShown] = useState<Stage>('todo'); // colonne affichée sur mobile
   const [over, setOver] = useState<Stage | null>(null); // colonne survolée par une carte
+  const [adding, setAdding] = useState<Stage | null>(null); // colonne où l'on nomme une carte
+  const [title, setTitle] = useState('');
   const others = notes.filter((n) => !n.stage).sort((a, b) => a.title.localeCompare(b.title, 'fr'));
 
   return (
@@ -98,13 +100,41 @@ export default function Board({ notes, folders, folder, setFolder, onOpen, onCre
                   {s.label} <span className="text-sm text-gray-400">{cards.length}</span>
                 </h2>
                 <button
-                  onClick={() => onCreate(s.id)}
+                  onClick={() => {
+                    setTitle('');
+                    setAdding(s.id);
+                  }}
                   title={`Nouvelle carte : ${s.label}`}
                   className="px-2 rounded bg-gray-700 hover:bg-gray-600"
                 >
                   +
                 </button>
               </div>
+              {adding === s.id && (
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!title.trim()) return;
+                    onCreate(s.id, title.trim());
+                    setAdding(null);
+                  }}
+                >
+                  <input
+                    autoFocus
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Escape' && setAdding(null)}
+                    onBlur={() => !title.trim() && setAdding(null)}
+                    aria-label="Titre de la carte"
+                    placeholder="Titre de la carte"
+                    className="flex-1 min-w-0 px-2 py-1 bg-gray-900 rounded"
+                  />
+                  <button type="submit" title="Créer la carte" className="px-2 rounded bg-blue-600 hover:bg-blue-500">
+                    ✓
+                  </button>
+                </form>
+              )}
               <div className="flex-1 min-h-0 space-y-2 overflow-y-auto">
                 {cards.map((n) => {
                   const priority = priorityOf(n.priority);

@@ -58,15 +58,15 @@ export default function Page() {
     await flush(); // le titre en cours de saisie figure sur la carte
     setBoardOpen(true);
   };
-  const createCard = async (stage: Stage) => {
+  const createCard = async (stage: Stage, title: string) => {
     await flush();
-    const n = await storage.create(folder || undefined, {
+    await storage.create(folder || undefined, {
+      title,
       stage,
       priority: 'normal',
       content: CARD_TEMPLATE,
     });
     await refresh();
-    open(n);
   };
   const changeCard = async (id: string, patch: CardPatch) => {
     await flush();
@@ -79,7 +79,8 @@ export default function Page() {
     await flush();
     await storage.organize(active.id, { deletedAt: new Date().toISOString() });
     await refresh();
-    setActive(filtered.find((n) => n.id !== active.id) ?? null);
+    // Pas de note de remplacement : un second clic la supprimerait à son tour.
+    setActive(null);
     if (stageOf(current?.stage)) setBoardOpen(true);
   };
   const restoreNote = async (n: Note) => {
@@ -161,7 +162,9 @@ export default function Page() {
 
   // Lien [[Titre]] cliqué. Si plusieurs notes ont ce titre, la plus récente gagne.
   const openNote = (slug: string) => {
-    const target = notes.find((n) => noteSlug(n.title) === slug);
+    const find = (s: string) => notes.find((n) => noteSlug(n.title) === s);
+    // [[[K] Titre]] : préfixe recopié depuis la liste.
+    const target = find(slug) ?? find(slug.replace(/^\[k\]-/, ''));
     if (target) open(target);
     else alert(`Aucune note ne porte ce titre : ${slug}`);
   };

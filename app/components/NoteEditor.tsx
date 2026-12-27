@@ -176,12 +176,15 @@ export default function NoteEditor({
   return (
     <>
       {/* === Titre === */}
-      <input
-        value={draft.title}
-        onChange={(e) => setDraft((d) => d && { ...d, title: e.target.value })}
-        placeholder="Titre..."
-        className="w-full text-2xl bg-transparent border-b border-gray-700 focus:outline-none mb-3"
-      />
+      <div className="flex gap-2 text-2xl border-b border-gray-700 mb-3">
+        {card && <span className="text-gray-400" title="Carte du kanban">[K]</span>}
+        <input
+          value={draft.title}
+          onChange={(e) => setDraft((d) => d && { ...d, title: e.target.value })}
+          placeholder="Titre..."
+          className="flex-1 min-w-0 bg-transparent focus:outline-none"
+        />
+      </div>
 
       {card && <CardSheet card={card} onChange={onCardChange} onBack={onShowBoard} />}
 

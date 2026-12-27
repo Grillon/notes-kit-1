@@ -2,6 +2,7 @@
 import React from 'react';
 import type { Note } from '../types';
 import type { FolderFilter, Sort } from '../lib/organize';
+import { noteLabel } from '../lib/kanban';
 import FolderSelect from './FolderSelect';
 import PairDropLink from './PairDropLink';
 
@@ -221,7 +222,7 @@ export default function Sidebar(p: Props) {
                       p.setMenuOpen(false);
                     }}
                   >
-                    <div className="font-semibold truncate">{n.title || '(sans titre)'}</div>
+                    <div className="font-semibold truncate">{noteLabel(n)}</div>
                     <div className="text-xs text-gray-400 truncate">
                       {new Date(n.updatedAt).toLocaleDateString()}
                       {n.folder && ` · 📁 ${n.folder}`}
@@ -269,7 +270,7 @@ export default function Sidebar(p: Props) {
               {p.trash.map((n) => (
                 <div key={n.id} className="p-2 rounded flex gap-1 items-center hover:bg-gray-800">
                   <div className="flex-1 min-w-0">
-                    <div className="truncate">{n.title || '(sans titre)'}</div>
+                    <div className="truncate">{noteLabel(n)}</div>
                     <div className="text-xs text-gray-400 truncate">{n.content.slice(0, 60)}</div>
                   </div>
                   <button onClick={() => p.onRestore(n)} title="Restaurer" className={iconButton}>

@@ -5,6 +5,7 @@ import { encryptVault } from '../lib/crypto-pen';
 import { download } from '../lib/download';
 import { extractTags } from '../lib/markdown-utils';
 import { inFolder } from '../lib/organize';
+import { noteLabel } from '../lib/kanban';
 import Modal from './Modal';
 import PairDropLink from './PairDropLink';
 
@@ -143,7 +144,7 @@ export default function ExportDialog({ notes, folders, tags, initialNote, onExpo
             {notes.map((n) => (
               <label key={n.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={checked.has(n.id)} onChange={() => toggle(n.id)} />
-                <span className="truncate">{n.title || '(sans titre)'}</span>
+                <span className="truncate">{noteLabel(n)}</span>
               </label>
             ))}
           </div>

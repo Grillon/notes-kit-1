@@ -154,7 +154,8 @@ describe('Page', () => {
       expect(storage.organize).toHaveBeenCalledWith('a', { deletedAt: expect.any(String) })
     );
     expect(confirm).not.toHaveBeenCalled();
-    expect(await screen.findByDisplayValue('Travail')).toBeTruthy();
+    // Aucune autre note ne prend sa place.
+    expect(await screen.findByText('Aucune note sélectionnée')).toBeTruthy();
 
     fireEvent.click(screen.getByTitle('Corbeille'));
     fireEvent.click(screen.getByTitle('Supprimer définitivement'));
@@ -313,7 +314,7 @@ describe('Kanban', () => {
 
   it('enregistre la saisie en attente avant de changer la priorité', async () => {
     render(<Page />);
-    fireEvent.click(await screen.findByText('Peindre'));
+    fireEvent.click(await screen.findByText('[K] Peindre'));
     fireEvent.change(screen.getByDisplayValue('Peindre'), { target: { value: 'Peindre le mur' } });
     fireEvent.change(screen.getByLabelText('Priorité'), { target: { value: 'high' } });
     await waitFor(() => expect(storage.update).toHaveBeenCalledTimes(2));
@@ -321,18 +322,41 @@ describe('Kanban', () => {
     expect(vi.mocked(storage.update).mock.calls[1]).toEqual(['c', { priority: 'high' }]);
   });
 
-  it("crée une carte avec le modèle dans l'étape choisie", async () => {
-    vi.mocked(storage.create).mockResolvedValue({ ...card, id: 'd', title: 'Neuve', stage: 'waiting' });
+  it("demande le titre, puis crée la carte dans l'étape choisie", async () => {
     render(<Page />);
     await openBoard();
     fireEvent.click(column('En attente').getByRole('button', { name: '+' }));
-    await waitFor(() => expect(storage.create).toHaveBeenCalled());
+    const input = screen.getByLabelText('Titre de la carte');
+    fireEvent.submit(input); // sans titre : pas de carte
+    expect(storage.create).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: ' Devis ' } });
+    fireEvent.submit(input);
+    await waitFor(() => expect(storage.create).toHaveBeenCalledTimes(1));
     expect(vi.mocked(storage.create).mock.calls[0][1]).toMatchObject({
+      title: 'Devis',
       stage: 'waiting',
       priority: 'normal',
       content: expect.stringContaining('## Prochaines étapes'),
     });
-    expect(await screen.findByDisplayValue('Neuve')).toBeTruthy();
+    expect(screen.queryByLabelText('Titre de la carte')).toBeNull();
+  });
+
+  it('préfixe les cartes par [K] dans la liste, pas sur le tableau', async () => {
+    render(<Page />);
+    expect(await screen.findByText('[K] Peindre')).toBeTruthy();
+    expect(screen.getByText('Courses')).toBeTruthy();
+    await openBoard();
+    expect(column('À faire').getByText('Peindre')).toBeTruthy();
+  });
+
+  it("supprimer une carte ramène au tableau sans ouvrir d'autre note", async () => {
+    render(<Page />);
+    fireEvent.click(await screen.findByText('[K] Peindre'));
+    vi.mocked(storage.list).mockResolvedValue([note('a', 'Courses', 'pommes')]);
+    fireEvent.click(screen.getByText('Supprimer'));
+    expect(await screen.findByRole('heading', { name: 'Kanban' })).toBeTruthy();
+    expect(screen.queryByDisplayValue('pommes')).toBeNull();
+    expect(screen.getByText('Aucune note sélectionnée')).toBeTruthy();
   });
 
   it('ajoute une note existante sans toucher à son texte', async () => {
@@ -344,7 +368,7 @@ describe('Kanban', () => {
 
   it("cocher une étape la date et la range dans les étapes effectuées", async () => {
     render(<Page />);
-    fireEvent.click(await screen.findByText('Peindre'));
+    fireEvent.click(await screen.findByText('[K] Peindre'));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Marquer comme effectuée' }));
     expect(await screen.findByRole('heading', { name: 'Étapes effectuées' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: new Date().toLocaleDateString('fr-FR') })).toBeTruthy();
