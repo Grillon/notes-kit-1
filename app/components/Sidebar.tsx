@@ -39,8 +39,6 @@ export default function Sidebar({
   menuOpen,
   setMenuOpen,
 }: Props) {
-      const filtered = notes; // ✅ simple alias pour corriger l'erreur
-
   return (
     <>
       {/* === Bouton burger (mobile) === */}
@@ -73,12 +71,19 @@ export default function Sidebar({
       {/* === Sidebar === */}
       <aside
         className={`
-          fixed md:static inset-y-0 left-0 z-10
+          fixed md:static inset-y-0 left-0 z-20
           w-72 bg-gray-900 border-r border-gray-800 p-3 space-y-2
           transform transition-transform duration-300
           ${menuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
         `}
       >
+        {/* --- Version déployée --- */}
+        <div className="text-xs text-gray-400">
+          Portable Notes v{process.env.APP_VERSION}
+          {process.env.APP_COMMIT && ` · ${process.env.APP_COMMIT}`}
+          {process.env.APP_DEV && <span className="ml-1 font-bold text-amber-400">TEST</span>}
+        </div>
+
         {/* --- Tabs (notes/tags) --- */}
         <div className="flex gap-2 mb-2">
           <button
@@ -168,6 +173,9 @@ export default function Sidebar({
         
 
         <div className="space-y-1 max-h-[calc(100vh-200px)] overflow-y-auto">
+  {sidebarView === 'notes' && search && notes.length === 0 && (
+    <div className="p-2 text-sm text-gray-400">Aucun résultat</div>
+  )}
   {sidebarView === 'notes' ? (
     notes.map((n) => (
       <div

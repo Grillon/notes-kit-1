@@ -12,7 +12,7 @@ import { encryptVault, decryptVault, type PenContainerV1 } from './lib/crypto-pe
 
 
 export default function Page() {
-  const { notes, setNotes, active, setActive, draft, setDraft, search, setSearch, filtered } =
+  const { notes, setNotes, active, setActive, draft, setDraft, flush, search, setSearch, filtered } =
     useVault();
 
   const [images, setImages] = useState<ImageData[]>([]);
@@ -25,13 +25,16 @@ export default function Page() {
 
   // === CRUD notes ===
   const createNote = async () => {
+    await flush();
     const n = await storage.create();
     const all = await storage.list();
     setNotes(all);
+    setSearch(''); // sinon la nouvelle note serait masquée par le filtre
     setActive(n);
   };
   const deleteNote = async () => {
     if (!active) return;
+    if (!confirm('Supprimer cette note ?')) return;
     await storage.remove(active.id);
     const all = await storage.list();
     setNotes(all);
@@ -48,8 +51,14 @@ export default function Page() {
   };
   const handleImport = async (file: File | null) => {
     if (!file) return;
-    const json = await file.text();
-    await storage.import(json);
+    try {
+      await flush();
+      await storage.import(await file.text());
+    } catch (err) {
+      console.error('Erreur import', err);
+      alert("L'import a échoué : fichier invalide ou illisible. Aucune note n'a été modifiée.");
+      return;
+    }
     const all = await storage.list();
     setNotes(all);
     setActive(all[0] ?? null);
@@ -73,19 +82,26 @@ export default function Page() {
 
   const handleImportEncrypted = async (file: File | null) => {
     if (!file) return;
-    const json = await file.text();
-    const container = JSON.parse(json) as PenContainerV1;
     const password = prompt('Mot de passe pour déchiffrer :');
     if (!password) return;
+    let plain: unknown;
     try {
-      const plain = await decryptVault(password, container);
+      const container = JSON.parse(await file.text()) as PenContainerV1;
+      plain = await decryptVault(password, container);
+    } catch {
+      alert('Mot de passe incorrect ou fichier corrompu.');
+      return;
+    }
+    try {
+      await flush();
       await storage.import(JSON.stringify(plain));
       const all = await storage.list();
       setNotes(all);
       setActive(all[0] ?? null);
       alert('Import chiffré réussi !');
-    } catch {
-      alert('Mot de passe incorrect ou fichier corrompu.');
+    } catch (err) {
+      console.error('Erreur import chiffré', err);
+      alert("Le fichier a bien été déchiffré, mais l'import a échoué.");
     }
   };
 
@@ -96,11 +112,18 @@ export default function Page() {
     return [...tagSet].sort();
   }, [notes]);
 
+  // Tag cliqué dans l'éditeur : montrer la liste filtrée, y compris sur mobile.
+  const showSearch = (query: string) => {
+    setSearch(query);
+    setSidebarView('notes');
+    setMenuOpen(true);
+  };
+
   return (
     <main className="flex min-h-screen bg-gray-900 text-gray-100 overflow-hidden">
       {/* Panneau gauche */}
       <Sidebar
-        notes={notes}
+        notes={filtered}
         active={active}
         onSelect={setActive}
         onCreate={createNote}
@@ -129,7 +152,7 @@ export default function Page() {
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           search={search}
-          setSearch={setSearch}
+          setSearch={showSearch}
           setImages={setImages}
           images={images}
           files={files}

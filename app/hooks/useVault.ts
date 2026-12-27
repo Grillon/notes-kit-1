@@ -1,8 +1,9 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { storage } from '../lib/storage';
 import type { Note } from '../types';
 import { extractTags } from '../lib/markdown-utils';
+import { searchNotes } from '../lib/search';
 
 /**
  * Hook principal de gestion des notes (vault)
@@ -13,51 +14,62 @@ import { extractTags } from '../lib/markdown-utils';
  */
 export function useVault() {
   const [notes, setNotes] = useState<Note[]>([]);
-  const [active, setActive] = useState<Note | null>(null);
+  const [active, setActiveNote] = useState<Note | null>(null);
   const [draft, setDraft] = useState<Note | null>(null);
   const [search, setSearch] = useState('');
+
+  const saved = useRef<Note | null>(null); // dernière version enregistrée de la note active
+  const pending = useRef<Note | null>(null); // brouillon modifié, pas encore enregistré
+
+  /* === Enregistrement immédiat du brouillon en attente === */
+  const flush = useCallback(async () => {
+    const d = pending.current;
+    if (!d) return;
+    pending.current = null;
+    saved.current = d;
+    const patch = { title: d.title, content: d.content, tags: extractTags(d.content) };
+    // La liste est à jour sans attendre la base : rouvrir la note aussitôt
+    // ne doit pas ramener l'ancienne version.
+    setNotes((all) => all.map((n) => (n.id === d.id ? { ...n, ...patch } : n)));
+    await storage.update(d.id, patch);
+    setNotes(await storage.list());
+  }, []);
+
+  /* === Changement de note active === */
+  const setActive = useCallback(
+    (note: Note | null) => {
+      // Même note avec une saisie en cours : le brouillon est plus récent.
+      if (note && pending.current?.id === note.id) return;
+      void flush();
+      saved.current = note;
+      setActiveNote(note);
+      setDraft(note ? { ...note } : null);
+    },
+    [flush]
+  );
 
   /* === Chargement initial === */
   useEffect(() => {
     (async () => {
       const all = await storage.list();
       setNotes(all);
-      const first = all[0] ?? null;
-      setActive(first);
-      setDraft(first ? { ...first } : null);
+      setActive(all[0] ?? null);
     })();
-  }, []);
+  }, [setActive]);
 
-  /* === Synchronisation du brouillon quand on change de note === */
+  /* === Autosave différée (brouillon → DB), seulement si le texte a changé === */
   useEffect(() => {
-    setDraft(active ? { ...active } : null);
-  }, [active]);
-
-  /* === Autosave différée (brouillon → DB) === */
-  useEffect(() => {
-    if (!draft) return;
-    const t = setTimeout(async () => {
-      const tags = extractTags(draft.content);
-      await storage.update(draft.id, {
-        title: draft.title,
-        content: draft.content,
-        tags,
-      });
-      const all = await storage.list();
-      setNotes(all);
-    }, 600);
+    const s = saved.current;
+    const changed =
+      draft && (draft.id !== s?.id || draft.title !== s.title || draft.content !== s.content);
+    pending.current = changed ? draft : null;
+    if (!changed) return;
+    const t = setTimeout(flush, 600);
     return () => clearTimeout(t);
-  }, [draft]);
+  }, [draft, flush]);
 
   /* === Filtrage par recherche === */
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return q
-      ? notes.filter((n) =>
-          (n.title + ' ' + n.content).toLowerCase().includes(q)
-        )
-      : notes;
-  }, [notes, search]);
+  const filtered = useMemo(() => searchNotes(notes, search), [notes, search]);
 
   return {
     notes,
@@ -66,6 +78,7 @@ export function useVault() {
     setActive,
     draft,
     setDraft,
+    flush,
     search,
     setSearch,
     filtered,

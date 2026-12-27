@@ -2,7 +2,7 @@
 
 /** Extrait les tags # ou #'tag composé' d’un texte */
 export function extractTags(text: string): string[] {
-  const regex = /#'([^']+)'|#(\w+)/g;
+  const regex = /#'([^']+)'|#([\p{L}\p{M}\p{N}_]+)/gu;
   const tags = new Set<string>();
   let match;
   while ((match = regex.exec(text)) !== null) {

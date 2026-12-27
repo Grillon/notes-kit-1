@@ -1,10 +1,19 @@
 name: Deploy Portable Notes to GitHub Pages
 
+# GitHub Pages n'héberge qu'un site : chaque déploiement publie les deux versions.
+#   /      production (branche main)
+#   /dev/  test       (branche preprod)
 on:
   push:
     branches:
       - main
+      - preprod
   workflow_dispatch:
+    inputs:
+      prod_ref:
+        description: "Retour arrière : tag ou commit à mettre en production (vide = main)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -20,24 +29,73 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout history
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: repo
+
+      - name: Choose production version
+        id: prod
+        working-directory: repo
+        env:
+          REQUESTED: ${{ inputs.prod_ref }}
+        run: |
+          # v0.7.4.3 a été mise en ligne depuis preprod. Tant que main est plus
+          # ancienne, c'est elle qui reste en production.
+          if [ -n "$REQUESTED" ]; then ref="$REQUESTED"
+          elif git merge-base --is-ancestor origin/main v0.7.4.3; then ref=v0.7.4.3
+          else ref=origin/main
+          fi
+          sha=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Production : $ref ($sha)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout production
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.prod.outputs.sha }}
+          path: prod
+
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: preprod
+          path: dev
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Build production
+        working-directory: prod
+        run: |
+          npm ci
+          npm run build
 
-      - name: Build static site
-        run: npm run build
+      - name: Build dev
+        id: dev
+        # Une version de test cassée ne doit pas bloquer la production.
+        continue-on-error: ${{ github.ref_name != 'preprod' }}
+        working-directory: dev
+        env:
+          BASE_PATH: /dev
+        run: |
+          npm ci
+          npm run build
+
+      - name: Assemble site
+        env:
+          DEV_OK: ${{ steps.dev.outcome == 'success' }}
+        run: |
+          mv prod/out site
+          if [ "$DEV_OK" = "true" ]; then mv dev/out site/dev; fi
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./out
+          path: ./site
 
   deploy:
     needs: build
@@ -49,4 +107,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
