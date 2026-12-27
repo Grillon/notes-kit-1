@@ -2,6 +2,7 @@
 import React from 'react';
 import type { Note } from '../types';
 import type { FolderFilter, Sort } from '../lib/organize';
+import FolderSelect from './FolderSelect';
 import PairDropLink from './PairDropLink';
 
 export type SidebarView = 'notes' | 'tags' | 'trash';
@@ -32,12 +33,12 @@ type Props = {
   allTags: string[];
   sidebarView: SidebarView;
   setSidebarView: (v: SidebarView) => void;
+  /** Vrai quand le kanban remplace l'éditeur. */
+  boardOpen: boolean;
+  onShowBoard: () => void;
   menuOpen: boolean;
   setMenuOpen: (v: boolean) => void;
 };
-
-/** Valeur de <option> pour « tous » ; aucun dossier réel ne commence ainsi. */
-const ALL = '/tous';
 
 const iconButton = 'text-xs px-2 py-1 rounded bg-gray-700 hover:bg-gray-600';
 
@@ -110,6 +111,17 @@ export default function Sidebar(p: Props) {
           ))}
         </div>
 
+        <button
+          onClick={() => {
+            p.onShowBoard();
+            p.setMenuOpen(false);
+          }}
+          aria-pressed={p.boardOpen}
+          className={`w-full py-1 rounded ${p.boardOpen ? 'bg-blue-600' : 'bg-gray-800 hover:bg-gray-700'}`}
+        >
+          📋 Kanban
+        </button>
+
         {/* --- Actions principales --- */}
         <button onClick={p.onCreate} className="w-full py-2 bg-blue-600 rounded hover:bg-blue-500">
           + Nouvelle note
@@ -159,18 +171,13 @@ export default function Sidebar(p: Props) {
               )}
             </div>
             <div className="flex gap-2 text-sm">
-              <select
-                aria-label="Dossier"
-                value={p.folder ?? ALL}
-                onChange={(e) => p.setFolder(e.target.value === ALL ? null : e.target.value)}
+              <FolderSelect
+                label="Dossier"
+                folders={p.folders}
+                folder={p.folder}
+                setFolder={p.setFolder}
                 className="flex-1 min-w-0 px-1 py-1 bg-gray-800 rounded"
-              >
-                <option value={ALL}>📁 Tous</option>
-                <option value="">Sans dossier</option>
-                {p.folders.map((f) => (
-                  <option key={f} value={f}>{f}</option>
-                ))}
-              </select>
+              />
               {p.folder && (
                 <button
                   onClick={() => p.onRenameFolder(p.folder!)}

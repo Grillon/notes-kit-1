@@ -21,13 +21,14 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 
 ---
 
-## 🚀 Fonctionnalités (`v1.0`)
+## 🚀 Fonctionnalités (`v1.1`)
 
 | Catégorie | Description |
 |------------|-------------|
 | 💾 Stockage local | Sauvegarde automatique dans IndexedDB (Dexie.js) |
 | 📝 Éditeur Markdown | Tout est dans la barre d’outils : titres, listes, tâches, code, tableaux, tags, liens, images |
 | 🔗 Liens entre notes | `[[Titre]]` ouvre la note |
+| 📋 Kanban | À faire, En cours, En attente, Fait. Une carte est une note avec une étape et une priorité ; cocher une prochaine étape la date et la range dans les étapes effectuées |
 | 🗂️ Rangement | Dossiers, notes épinglées, tri, tags, recherche |
 | 🗑️ Corbeille | Une note supprimée se restaure ; la corbeille ne se vide jamais seule et n’est jamais exportée |
 | 🔐 Export | Tout le coffre, un dossier, un tag ou des notes choisies. Chiffré par défaut, en clair sur demande |
@@ -125,7 +126,8 @@ Tout le chiffrement et le déchiffrement s’effectuent dans ton navigateur.
 | Phase    | Objectif                                                                | Statut                    |
 | -------- | ----------------------------------------------------------------------- | ------------------------- |
 | **v0.x** | Prototype fonctionnel : notes + images, import/export clair ou chiffré  | ✅ terminé |
-| **v1.0** | Vault organisé : dossiers, corbeille, exports sélectifs, échange par PairDrop | ✅ en cours |
+| **v1.0** | Vault organisé : dossiers, corbeille, exports sélectifs, échange par PairDrop | ✅ terminé |
+| **v1.1** | Kanban : cartes liées aux notes | ✅ en cours |
 | **v2.0** | Version **locale WebAssembly** (moteur et base embarqués, sans JS)      | 💡 objectif à moyen terme |
 | **v3.0** | Synchronisation optionnelle entre vaults (pair-à-pair, chiffrée)        | 🚀 vision finale          |
 

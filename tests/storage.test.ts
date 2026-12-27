@@ -338,3 +338,41 @@ describe('rangement et corbeille', () => {
     await expect(storage.import('{"notes":[{}]}')).rejects.toThrow('Portable Notes');
   });
 });
+
+describe('cartes du kanban', () => {
+  const NEWER = '2025-06-01T00:00:00.000Z';
+  const importNote = (n: object) => storage.import(JSON.stringify({ notes: [n] }));
+
+  it('voyagent avec leur étape et leur priorité', async () => {
+    const { id } = await storage.create('Projet', { stage: 'doing', priority: 'high' });
+    const json = await storage.export([id]);
+    await freshVault();
+    await storage.import(json);
+    expect(await db.notes.get(id)).toMatchObject({ stage: 'doing', priority: 'high', folder: 'Projet' });
+  });
+
+  it("restent des cartes quand la copie importée n'en dit rien", async () => {
+    await db.notes.add(note('a', { stage: 'waiting', priority: 'low' }));
+    await importNote(note('a', { content: 'neuf', updatedAt: NEWER }));
+    expect(await db.notes.get('a')).toMatchObject({ content: 'neuf', stage: 'waiting', priority: 'low' });
+  });
+
+  it('quittent le tableau quand la copie plus récente en a été retirée', async () => {
+    await db.notes.add(note('a', { stage: 'todo' }));
+    await storage.update('a', { stage: null });
+    const json = await storage.export();
+    await db.notes.put(note('a', { stage: 'todo' }));
+    await storage.import(json);
+    expect((await db.notes.get('a'))!.stage).toBeNull();
+  });
+
+  it('une étape inconnue donne une simple note, une priorité inconnue la normale', async () => {
+    await importNote({ ...note('a'), stage: 'plus tard', priority: 'urgente' });
+    expect(await db.notes.get('a')).toMatchObject({ stage: null, priority: 'normal' });
+  });
+
+  it('une simple note importée ne reçoit aucun champ de carte', async () => {
+    await importNote(note('a'));
+    expect(Object.keys((await db.notes.get('a'))!)).not.toEqual(expect.arrayContaining(['stage']));
+  });
+});

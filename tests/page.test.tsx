@@ -288,3 +288,74 @@ describe('Page', () => {
     });
   });
 });
+
+describe('Kanban', () => {
+  const card = { ...note('c', 'Peindre', '## Prochaines étapes\n\n- [ ] poncer\n'), stage: 'todo' as const };
+  const column = (name: string) => within(screen.getByRole('region', { name }));
+  const openBoard = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /Kanban$/ }));
+    await screen.findByRole('heading', { name: 'Kanban' });
+  };
+  beforeEach(() => {
+    vi.mocked(storage.update).mockReset();
+    vi.mocked(storage.create).mockReset();
+    vi.mocked(storage.list).mockResolvedValue([note('a', 'Courses', 'pommes'), card]);
+  });
+
+  it('montre la carte dans sa colonne et ouvre sa note', async () => {
+    render(<Page />);
+    await openBoard();
+    fireEvent.click(column('À faire').getByText('Peindre'));
+    expect(screen.queryByRole('heading', { name: 'Kanban' })).toBeNull();
+    expect(screen.getByDisplayValue('Peindre')).toBeTruthy();
+    expect((screen.getByLabelText('Étape') as HTMLSelectElement).value).toBe('todo');
+  });
+
+  it('enregistre la saisie en attente avant de changer la priorité', async () => {
+    render(<Page />);
+    fireEvent.click(await screen.findByText('Peindre'));
+    fireEvent.change(screen.getByDisplayValue('Peindre'), { target: { value: 'Peindre le mur' } });
+    fireEvent.change(screen.getByLabelText('Priorité'), { target: { value: 'high' } });
+    await waitFor(() => expect(storage.update).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(storage.update).mock.calls[0][1]).toMatchObject({ title: 'Peindre le mur' });
+    expect(vi.mocked(storage.update).mock.calls[1]).toEqual(['c', { priority: 'high' }]);
+  });
+
+  it("crée une carte avec le modèle dans l'étape choisie", async () => {
+    vi.mocked(storage.create).mockResolvedValue({ ...card, id: 'd', title: 'Neuve', stage: 'waiting' });
+    render(<Page />);
+    await openBoard();
+    fireEvent.click(column('En attente').getByRole('button', { name: '+' }));
+    await waitFor(() => expect(storage.create).toHaveBeenCalled());
+    expect(vi.mocked(storage.create).mock.calls[0][1]).toMatchObject({
+      stage: 'waiting',
+      priority: 'normal',
+      content: expect.stringContaining('## Prochaines étapes'),
+    });
+    expect(await screen.findByDisplayValue('Neuve')).toBeTruthy();
+  });
+
+  it('ajoute une note existante sans toucher à son texte', async () => {
+    render(<Page />);
+    await openBoard();
+    fireEvent.change(screen.getByLabelText('Ajouter une note au kanban'), { target: { value: 'a' } });
+    await waitFor(() => expect(storage.update).toHaveBeenCalledWith('a', { stage: 'todo' }));
+  });
+
+  it("cocher une étape la date et la range dans les étapes effectuées", async () => {
+    render(<Page />);
+    fireEvent.click(await screen.findByText('Peindre'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Marquer comme effectuée' }));
+    expect(await screen.findByRole('heading', { name: 'Étapes effectuées' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: new Date().toLocaleDateString('fr-FR') })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Remettre à faire' }));
+    expect(await screen.findByRole('checkbox', { name: 'Marquer comme effectuée' })).toBeTruthy();
+  });
+
+  it("les cases d'une simple note restent inactives", async () => {
+    vi.mocked(storage.list).mockResolvedValue([{ ...card, stage: null }]);
+    render(<Page />);
+    expect(((await screen.findByRole('checkbox')) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByLabelText('Étape')).toBeNull();
+  });
+});

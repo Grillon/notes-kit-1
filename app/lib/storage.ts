@@ -1,6 +1,7 @@
 'use client';
 import Dexie, { Table } from 'dexie';
 import type { Note, ImageData } from '../types';
+import { priorityOf, stageOf } from './kanban';
 
 /* === Type pour les fichiers === */
 export interface FileData {
@@ -135,7 +136,7 @@ export const storage = {
     await db.notes.filter((n) => n.folder === from).modify({ folder: to || undefined });
   },
 
-  async create(folder?: string): Promise<Note> {
+  async create(folder?: string, fields?: Partial<Note>): Promise<Note> {
     const now = new Date().toISOString();
     const note: Note = {
       // Partie aléatoire : deux notes peuvent naître dans la même milliseconde.
@@ -145,6 +146,7 @@ export const storage = {
       createdAt: now,
       updatedAt: now,
       ...(folder && { folder }),
+      ...fields,
     };
     await db.notes.add(note);
     return note;
@@ -271,9 +273,14 @@ export const storage = {
         );
         // Le rangement local survit à un export plus ancien, qui l'ignore.
         const kept = existing && { pinned: existing.pinned, folder: note.folder ?? existing.folder };
+        // Sans étape indiquée, la carte locale le reste ; null l'a retirée du tableau.
+        const stage = note.stage === undefined ? existing?.stage : (stageOf(note.stage)?.id ?? null);
+        const priority = note.priority === undefined ? existing?.priority : priorityOf(note.priority).id;
         await db.notes.put({
           ...note,
           ...kept,
+          ...(stage !== undefined && { stage }),
+          ...(priority !== undefined && { priority }),
           title: String(note.title ?? ''),
           content,
           deletedAt: undefined,

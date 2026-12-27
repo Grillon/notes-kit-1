@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -12,6 +12,9 @@ import { remarkAttributes } from '../lib/remarkAttributes';
 import { useObjectURLs } from '../hooks/useObjectURLs';
 import { remarkDownloads } from '../lib/remarkDownloads';
 import type { Edit } from '../lib/markdown-edit';
+import { stepLines, toggleStep } from '../lib/kanban';
+import { rehypeSteps } from '../lib/rehypeSteps';
+import CardSheet, { type CardPatch } from './CardSheet';
 import NoteToolbar from './NoteToolbar';
 
 type Props = {
@@ -20,6 +23,10 @@ type Props = {
   setDraft: React.Dispatch<React.SetStateAction<Note | null>>;
   deleteNote: () => void;
   onOpenNote: (slug: string) => void;
+  /** Note enregistrée, si elle est une carte du kanban. */
+  card: Note | null;
+  onCardChange: (patch: CardPatch) => void;
+  onShowBoard: () => void;
   folder: string;
   folders: string[];
   onMove: (folder: string) => void;
@@ -43,6 +50,9 @@ export default function NoteEditor({
   setDraft,
   deleteNote,
   onOpenNote,
+  card,
+  onCardChange,
+  onShowBoard,
   folder,
   folders,
   onMove,
@@ -146,6 +156,21 @@ export default function NoteEditor({
     onOpenNote(target);
   };
 
+  // === Étapes d'une carte, à cocher dans l'aperçu ===
+  const steps = useMemo(
+    () => (card && draft ? stepLines(draft.content) : new Set<number>()),
+    [card, draft]
+  );
+  const handleStep = (e: React.FormEvent) => {
+    const line = Number((e.target as HTMLElement).dataset.line);
+    const change = line && draft ? toggleStep(draft.content, line) : null;
+    if (!change) return;
+    const { scrollX, scrollY } = window;
+    edit(() => change);
+    // Écrire dans l'éditeur l'amène à l'écran : on reste sur l'aperçu.
+    requestAnimationFrame(() => window.scrollTo(scrollX, scrollY));
+  };
+
   if (!draft) return <div className="text-gray-500">Aucune note sélectionnée</div>;
 
   return (
@@ -157,6 +182,8 @@ export default function NoteEditor({
         placeholder="Titre..."
         className="w-full text-2xl bg-transparent border-b border-gray-700 focus:outline-none mb-3"
       />
+
+      {card && <CardSheet card={card} onChange={onCardChange} onBack={onShowBoard} />}
 
       {/* === Toolbar === */}
       <NoteToolbar
@@ -270,6 +297,7 @@ export default function NoteEditor({
             mobileTab === 'preview' ? 'block' : 'hidden'
           } ${view === 'edit' ? 'md:hidden' : 'md:block'} flex-1 p-3 bg-gray-800 rounded border border-gray-700 markdown-preview overflow-auto`}
           onClick={handlePreviewClick}
+          onChange={handleStep}
         >
           <ReactMarkdown
             remarkPlugins={[
@@ -277,7 +305,7 @@ export default function NoteEditor({
               remarkAttributes,
               [remarkDownloads, { images: allImages, files: allFiles }],
             ]}
-            rehypePlugins={[rehypeHighlight]}
+            rehypePlugins={[rehypeHighlight, [rehypeSteps, { lines: steps }]]}
             urlTransform={(src, key) => {
               const s = src.trim();
               if (!s) return null;
