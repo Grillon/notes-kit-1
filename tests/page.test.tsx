@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { encryptVault } from '../app/lib/crypto-pen';
+import { decryptVault, encryptVault } from '../app/lib/crypto-pen';
 import { storage } from '../app/lib/storage';
 import Page from '../app/page';
 import type { Note } from '../app/types';
@@ -17,6 +17,9 @@ const note = (id: string, title: string, content: string): Note => ({
 vi.mock('../app/lib/storage', () => ({
   storage: {
     list: vi.fn(),
+    listTrash: vi.fn(),
+    organize: vi.fn(),
+    renameFolder: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
@@ -32,6 +35,9 @@ vi.mock('../app/lib/storage', () => ({
 beforeEach(() => {
   vi.mocked(storage.remove).mockReset();
   vi.mocked(storage.import).mockReset();
+  vi.mocked(storage.organize).mockReset();
+  vi.mocked(storage.export).mockReset().mockResolvedValue('{"notes":[]}');
+  vi.mocked(storage.listTrash).mockResolvedValue([]);
   vi.mocked(storage.list).mockResolvedValue([
     note('a', 'Courses', 'pommes'),
     note('b', 'Travail', '**réunion** #bureau'),
@@ -138,51 +144,147 @@ describe('Page', () => {
     ]);
   });
 
-  it('ne supprime une note que si on confirme', async () => {
+  it('met à la corbeille sans confirmation, restaure, et confirme avant de détruire', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    vi.mocked(storage.listTrash).mockResolvedValue([note('t', 'Jetée', 'x')]);
     render(<Page />);
     await screen.findByDisplayValue('Courses');
     fireEvent.click(screen.getByText('Supprimer'));
+    await waitFor(() =>
+      expect(storage.organize).toHaveBeenCalledWith('a', { deletedAt: expect.any(String) })
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await screen.findByDisplayValue('Travail')).toBeTruthy();
+
+    fireEvent.click(screen.getByTitle('Corbeille'));
+    fireEvent.click(screen.getByTitle('Supprimer définitivement'));
     expect(storage.remove).not.toHaveBeenCalled();
     confirm.mockReturnValue(true);
-    fireEvent.click(screen.getByText('Supprimer'));
-    await waitFor(() => expect(storage.remove).toHaveBeenCalledWith('a'));
+    fireEvent.click(screen.getByTitle('Supprimer définitivement'));
+    await waitFor(() => expect(storage.remove).toHaveBeenCalledWith('t'));
+    fireEvent.click(screen.getByTitle('Restaurer'));
+    await waitFor(() => expect(storage.organize).toHaveBeenCalledWith('t', { deletedAt: undefined }));
   });
 
-  it('enregistre la saisie en cours avant d’exporter', async () => {
-    const order: string[] = [];
-    vi.mocked(storage.update).mockImplementation(async () => { order.push('update'); return undefined; });
-    vi.mocked(storage.export).mockImplementation(async () => { order.push('export'); return '{}'; });
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  it('range la note active dans un dossier', async () => {
     render(<Page />);
-    fireEvent.change(await screen.findByDisplayValue('pommes'), { target: { value: 'poires' } });
-    fireEvent.click(screen.getByText('⤓ Export'));
-    await waitFor(() => expect(order).toEqual(['update', 'export']));
+    await screen.findByDisplayValue('Courses');
+    const input = screen.getByLabelText('Dossier de la note');
+    fireEvent.change(input, { target: { value: ' Maison ' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(storage.organize).toHaveBeenCalledWith('a', { folder: 'Maison' }));
   });
 
-  it("signale un import clair qui échoue", async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(storage.import).mockRejectedValue(new Error('invalide'));
+  it('insère un tag et un lien depuis la barre d’outils', async () => {
     render(<Page />);
-    await screen.findByText('Travail');
-    pick(/⤒ Import/, 'x');
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining("L'import a échoué")));
+    const text = await screen.findByDisplayValue<HTMLTextAreaElement>('pommes');
+    text.setSelectionRange(6, 6);
+    fireEvent.click(screen.getByRole('button', { name: /Tags et liens/ }));
+    fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'à faire' } });
+    fireEvent.click(screen.getByText('+ Tag'));
+    expect(text.value).toBe("pommes #'à faire'");
+    text.setSelectionRange(text.value.length, text.value.length);
+    fireEvent.change(screen.getByLabelText('Note à lier'), { target: { value: 'Travail' } });
+    fireEvent.click(screen.getByText('+ Lien'));
+    expect(text.value).toBe("pommes #'à faire' [[Travail]]");
   });
 
-  it("n'accuse le mot de passe que si le déchiffrement échoue", async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('bon');
-    vi.mocked(storage.import).mockRejectedValue(new Error('base'));
-    const box = JSON.stringify(await encryptVault('bon', { notes: [] }));
-    render(<Page />);
-    await screen.findByText('Travail');
-    pick(/Import chiffré/, box);
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('bien été déchiffré')));
-    prompt.mockReturnValue('mauvais');
-    pick(/Import chiffré/, box);
-    await waitFor(() => expect(alert).toHaveBeenLastCalledWith(expect.stringContaining('Mot de passe incorrect')));
+  describe('export et import', () => {
+    /** Capture les fichiers proposés au téléchargement. */
+    const downloads = () => {
+      const files: { name: string; blob: Blob }[] = [];
+      let last: Blob;
+      vi.stubGlobal('URL', Object.assign(URL, {
+        createObjectURL: (b: Blob) => { last = b; return 'blob:x'; },
+        revokeObjectURL: () => {},
+      }));
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        files.push({ name: this.download, blob: last });
+      });
+      return files;
+    };
+    const read = (blob: Blob) => new Promise<string>((resolve) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.readAsText(blob);
+    });
+    const passwords = (one: string, two: string) => {
+      fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: one } });
+      fireEvent.change(screen.getByLabelText('Confirmer le mot de passe'), { target: { value: two } });
+    };
+
+    it('chiffre par défaut, après confirmation du mot de passe et enregistrement de la saisie', async () => {
+      const files = downloads();
+      const order: string[] = [];
+      vi.mocked(storage.update).mockImplementation(async () => { order.push('update'); return undefined; });
+      vi.mocked(storage.export).mockImplementation(async () => { order.push('export'); return '{"notes":[1]}'; });
+      render(<Page />);
+      fireEvent.change(await screen.findByDisplayValue('pommes'), { target: { value: 'poires' } });
+      fireEvent.click(screen.getByText('🔐 Exporter'));
+      const send = within(screen.getByRole('dialog')).getByText('🔐 Exporter');
+      passwords('secret', 'secrte');
+      fireEvent.click(send);
+      expect(screen.getByRole('alert').textContent).toContain('différents');
+      expect(files).toEqual([]);
+      passwords('secret', 'secret');
+      fireEvent.click(send);
+      const link = await screen.findByText<HTMLAnchorElement>('Ouvrir PairDrop');
+      expect(link.href).toBe('https://pairdrop.net/');
+      expect(order).toEqual(['update', 'export']);
+      expect(storage.export).toHaveBeenCalledWith(undefined);
+      expect(files[0].name).toMatch(/^portable-notes-[\d-]+\.pen\.json$/);
+      const box = JSON.parse(await read(files[0].blob));
+      expect(await decryptVault('secret', box)).toEqual({ notes: [1] });
+    });
+
+    it('exporte une seule note depuis son bouton, sans révéler son titre, ou un tag en clair', async () => {
+      const files = downloads();
+      render(<Page />);
+      await screen.findByText('Travail');
+      fireEvent.click(screen.getAllByTitle('Exporter cette note')[1]);
+      passwords('x', 'x');
+      fireEvent.click(within(screen.getByRole('dialog')).getByText('🔐 Exporter'));
+      await screen.findByText('Ouvrir PairDrop');
+      expect(storage.export).toHaveBeenLastCalledWith(['b']);
+      expect(files[0].name).not.toContain('Travail');
+      fireEvent.click(screen.getByTitle('Fermer'));
+
+      fireEvent.click(screen.getByText('🔐 Exporter'));
+      fireEvent.change(screen.getByLabelText('Quoi'), { target: { value: 'tag' } });
+      fireEvent.click(screen.getByLabelText('Exporter sans chiffrement'));
+      fireEvent.click(screen.getByText('Exporter en clair'));
+      await screen.findByText('Ouvrir PairDrop');
+      expect(storage.export).toHaveBeenLastCalledWith(['b']);
+      expect(await read(files[1].blob)).toBe('{"notes":[]}');
+    });
+
+    it('signale un import qui échoue', async () => {
+      const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(storage.import).mockRejectedValue(new Error('invalide'));
+      render(<Page />);
+      await screen.findByText('Travail');
+      pick(/Importer/, 'x');
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining("L'import a échoué")));
+    });
+
+    it('reconnaît un fichier chiffré et laisse réessayer le mot de passe', async () => {
+      const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+      vi.mocked(storage.import).mockResolvedValue({ added: 2, updated: 0, restored: 1, unchanged: 0 });
+      const box = JSON.stringify(await encryptVault('bon', { notes: [] }));
+      render(<Page />);
+      await screen.findByText('Travail');
+      pick(/Importer/, box);
+      const input = await screen.findByLabelText('Mot de passe du fichier');
+      const send = within(screen.getByRole('dialog')).getByText('Importer');
+      fireEvent.change(input, { target: { value: 'mauvais' } });
+      fireEvent.click(send);
+      expect((await screen.findByRole('alert')).textContent).toContain('Mot de passe incorrect');
+      expect(storage.import).not.toHaveBeenCalled();
+      fireEvent.change(input, { target: { value: 'bon' } });
+      fireEvent.click(send);
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('2 ajoutée(s)')));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 });

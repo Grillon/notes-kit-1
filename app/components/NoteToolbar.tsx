@@ -2,6 +2,57 @@
 'use client';
 import { useState } from 'react';
 import type { ImageData, FileData } from '../types';
+import {
+  applyFormat,
+  insertBlock,
+  insertWord,
+  tagSyntax,
+  type Edit,
+  type Format,
+} from '../lib/markdown-edit';
+
+const FORMATS: { label: string; title: string; format: Format; className?: string }[] = [
+  { label: 'H1', title: 'Grand titre', format: 'h1' },
+  { label: 'H2', title: 'Titre', format: 'h2' },
+  { label: 'H3', title: 'Sous-titre', format: 'h3' },
+  { label: 'B', title: 'Gras', format: 'bold', className: 'font-bold' },
+  { label: 'I', title: 'Italique', format: 'italic', className: 'italic' },
+  { label: 'S', title: 'Barré', format: 'strike', className: 'line-through' },
+  { label: '• Liste', title: 'Liste à puces', format: 'bullet' },
+  { label: '1. Liste', title: 'Liste numérotée', format: 'number' },
+  { label: '☑ Tâche', title: 'Case à cocher', format: 'task' },
+  { label: '❝ Citation', title: 'Citation', format: 'quote' },
+  { label: '<>', title: 'Code dans le texte', format: 'code' },
+  { label: '{ } Bloc', title: 'Bloc de code', format: 'codeblock' },
+  { label: 'Table', title: 'Tableau', format: 'table' },
+  { label: '― Ligne', title: 'Ligne de séparation', format: 'rule' },
+  { label: '🔗 Lien', title: 'Lien web', format: 'link' },
+];
+const TABS = {
+  markdown: ['📝', 'Markdown'],
+  links: ['🏷️', 'Tags et liens'],
+  images: ['🖼️', 'Images'],
+  files: ['📎', 'Fichiers'],
+};
+const SIZES = [
+  ['', 'Taille réelle'],
+  ['width=100px', 'Petite'],
+  ['width=200px', 'Moyenne'],
+  ['width=400px', 'Grande'],
+  ['width=100%', 'Pleine largeur'],
+];
+const POSITIONS = [
+  ['', 'Dans le texte'],
+  ['align=left', 'À gauche'],
+  ['align=center', 'Centrée'],
+  ['align=right', 'À droite'],
+  ['float=left', 'Texte autour, à gauche'],
+  ['float=right', 'Texte autour, à droite'],
+];
+/** Un crochet dans le nom couperait le lien Markdown. */
+const label = (name: string) => name.replace(/[[\]]/g, '');
+const field = 'px-2 py-1 text-sm bg-gray-900 rounded border border-gray-700';
+const action = 'px-2 py-1 text-sm bg-gray-700 rounded hover:bg-gray-600 disabled:opacity-40';
 
 
 interface NoteToolbarProps {
@@ -14,7 +65,9 @@ interface NoteToolbarProps {
   fileDownloads: Map<number, string>;
   onAddImage: (file: File) => void;
   onAddFile: (file: File) => void;
-  onInsertText: (snippet: string) => void;
+  onEdit: (change: (value: string, start: number, end: number) => Edit) => void;
+  noteTitles: string[];
+  allTags: string[];
   onRemoveImage: (id: number) => void;
   onRemoveFile: (id: number) => void;
 }
@@ -30,33 +83,36 @@ export default function NoteToolbar({
   fileDownloads,
   onAddImage,
   onAddFile,
-  onInsertText,
+  onEdit,
+  noteTitles,
+  allTags,
   onRemoveImage,
   onRemoveFile,
 }: NoteToolbarProps) {
-  const [tab, setTab] = useState<'markdown' | 'images' | 'files'>('markdown');
+  const [tab, setTab] = useState<keyof typeof TABS>('markdown');
+  const [tag, setTag] = useState('');
+  const [target, setTarget] = useState('');
+  const [size, setSize] = useState('width=200px');
+  const [position, setPosition] = useState('align=center');
+  const insert = (word: string) => onEdit((v, start, end) => insertWord(v, start, end, word));
   const [showAll, setShowAll] = useState(false);
   const [showAllImages, setShowAllImages] = useState(false);
 
   return (
     <div className="bg-gray-800/95 backdrop-blur-sm rounded-lg p-2 mb-3 sticky top-0 z-10 shadow-md h-52 flex flex-col">
       {/* === Onglets === */}
-      <div className="flex gap-2 mb-2 border-b border-gray-700">
-        {(['markdown', 'images', 'files'] as const).map((t) => (
+      <div className="flex shrink-0 sm:gap-2 mb-2 border-b border-gray-700">
+        {(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`px-3 py-1 rounded-t text-sm font-medium ${
-              tab === t
-                ? 'bg-gray-900 text-blue-400'
-                : 'text-gray-400 hover:text-blue-300'
+            className={`px-2 sm:px-3 py-1 rounded-t text-sm font-medium whitespace-nowrap ${
+              tab === t ? 'bg-gray-900 text-blue-400' : 'text-gray-400 hover:text-blue-300'
             }`}
           >
-            {t === 'markdown'
-              ? '📝 Markdown'
-              : t === 'images'
-              ? '🖼️ Images'
-              : '📎 Fichiers'}
+            {/* Sur mobile, les quatre onglets tiennent sans les icônes. */}
+            <span className="hidden sm:inline">{TABS[t][0]} </span>
+            {TABS[t][1]}
           </button>
         ))}
       </div>
@@ -66,24 +122,56 @@ export default function NoteToolbar({
         {/* --- Onglet Markdown --- */}
         {tab === 'markdown' && (
           <div className="flex flex-wrap gap-2">
-            {[
-              { label: 'B', code: '**texte gras**' },
-              { label: 'I', code: '*italique*' },
-              { label: 'UL', code: '- élément' },
-              { label: 'OL', code: '1. élément' },
-              {
-                label: 'Table',
-                code: '| Col1 | Col2 |\n|------|------|\n| A | B |',
-              },
-            ].map((btn) => (
+            {FORMATS.map((f) => (
               <button
-                key={btn.label}
-                onClick={() => onInsertText(btn.code)}
-                className="px-2 py-1 text-sm bg-gray-700 rounded hover:bg-gray-600"
+                key={f.format}
+                title={f.title}
+                onClick={() => onEdit((v, start, end) => applyFormat(v, start, end, f.format))}
+                className={`${action} ${f.className ?? ''}`}
               >
-                {btn.label}
+                {f.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {/* --- Onglet Tags et liens --- */}
+        {tab === 'links' && (
+          <div className="space-y-3">
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                insert(tagSyntax(tag));
+                setTag('');
+              }}
+            >
+              <input value={tag} onChange={(e) => setTag(e.target.value)} list="tags"
+                aria-label="Tag" placeholder="Tag nouveau ou existant" className={`${field} flex-1 min-w-0`} />
+              <datalist id="tags">
+                {allTags.map((t) => <option key={t} value={t} />)}
+              </datalist>
+              <button type="submit" disabled={!tagSyntax(tag)} className={action}>+ Tag</button>
+            </form>
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                insert(`[[${target}]]`);
+                setTarget('');
+              }}
+            >
+              <select value={target} onChange={(e) => setTarget(e.target.value)}
+                aria-label="Note à lier" className={`${field} flex-1 min-w-0`}>
+                <option value="">Lien vers une note…</option>
+                {noteTitles.map((t) => <option key={t}>{t}</option>)}
+              </select>
+              <button type="submit" disabled={!target} className={action}>+ Lien</button>
+            </form>
+            <button title="Lien web" className={action}
+              onClick={() => onEdit((v, start, end) => applyFormat(v, start, end, 'link'))}>
+              🔗 Lien web
+            </button>
           </div>
         )}
 
@@ -115,6 +203,16 @@ export default function NoteToolbar({
       </label>
     </div>
 
+    {/* === Taille et position à l'insertion === */}
+    <div className="flex flex-wrap gap-2">
+      <select aria-label="Taille de l'image" value={size} onChange={(e) => setSize(e.target.value)} className={field}>
+        {SIZES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+      <select aria-label="Position de l'image" value={position} onChange={(e) => setPosition(e.target.value)} className={field}>
+        {POSITIONS.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </div>
+
     {/* === Liste d’images === */}
     <div className="flex flex-wrap gap-3 overflow-y-auto max-h-40">
       {(showAllImages ? allImages ?? [] : images).map((img) => {
@@ -133,9 +231,11 @@ export default function NoteToolbar({
             <div className="flex gap-1 mt-1">
               <button
                 title="Insérer dans la note"
-                onClick={() =>
-                  onInsertText(`![${img.name}](image:${img.id}){width=200px align=center}`)
-                }
+                onClick={() => {
+                  const attrs = [size, position].filter(Boolean).join(' ');
+                  const code = `![${label(img.name)}](image:${img.id})${attrs && `{${attrs}}`}`;
+                  onEdit((v, start, end) => (position ? insertBlock : insertWord)(v, start, end, code));
+                }}
                 className="text-xs bg-blue-600 px-2 py-0.5 rounded hover:bg-blue-500"
               >
                 ↳
@@ -203,7 +303,7 @@ export default function NoteToolbar({
                     <div className="flex gap-1 mt-1">
                       <button
                         title="Insérer dans la note"
-                        onClick={() => onInsertText(`[${f.name}](file:${f.id})`)}
+                        onClick={() => insert(`[${label(f.name)}](file:${f.id})`)}
                         className="text-xs bg-blue-600 px-2 py-0.5 rounded hover:bg-blue-500"
                       >
                         ↳

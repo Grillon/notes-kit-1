@@ -11,6 +11,7 @@ import { storage } from '../lib/storage';
 import { remarkAttributes } from '../lib/remarkAttributes';
 import { useObjectURLs } from '../hooks/useObjectURLs';
 import { remarkDownloads } from '../lib/remarkDownloads';
+import type { Edit } from '../lib/markdown-edit';
 import NoteToolbar from './NoteToolbar';
 
 type Props = {
@@ -19,6 +20,11 @@ type Props = {
   setDraft: React.Dispatch<React.SetStateAction<Note | null>>;
   deleteNote: () => void;
   onOpenNote: (slug: string) => void;
+  folder: string;
+  folders: string[];
+  onMove: (folder: string) => void;
+  noteTitles: string[];
+  allTags: string[];
   setSearch: (s: string) => void;
   images: ImageData[];
   setImages: (imgs: ImageData[]) => void;
@@ -37,6 +43,11 @@ export default function NoteEditor({
   setDraft,
   deleteNote,
   onOpenNote,
+  folder,
+  folders,
+  onMove,
+  noteTitles,
+  allTags,
   setSearch,
   images,
   setImages,
@@ -79,19 +90,25 @@ export default function NoteEditor({
   const imageDownloads = useObjectURLs(allImages, 'application/octet-stream');
   const fileDownloads = useObjectURLs(allFiles, 'application/octet-stream');
 
-  // === Insertion au curseur ===
-  const insertAtCursor = (snippet: string) => {
-    if (!textAreaRef.current) return;
+  // === Modification du texte depuis la barre d'outils ===
+  const edit = (change: (value: string, start: number, end: number) => Edit) => {
     const textarea = textAreaRef.current;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const value = textarea.value;
-    const newValue = value.slice(0, start) + snippet + value.slice(end);
-    setDraft((d) => d && { ...d, content: newValue });
-    requestAnimationFrame(() => {
-      textarea.focus();
-      textarea.selectionStart = textarea.selectionEnd = start + snippet.length;
-    });
+    if (!textarea) return;
+    const { value, selectionStart, selectionEnd } = textarea;
+    const { from, to, text, start, end } = change(value, selectionStart, selectionEnd);
+    textarea.focus();
+    textarea.setSelectionRange(from, to);
+    // insertText garde l'annulation (Ctrl+Z). Impossible si l'éditeur est masqué.
+    const inserted =
+      document.activeElement === textarea &&
+      (text
+        ? document.execCommand?.('insertText', false, text)
+        : document.execCommand?.('delete'));
+    if (!inserted) {
+      const content = value.slice(0, from) + text + value.slice(to);
+      setDraft((d) => d && { ...d, content });
+    }
+    requestAnimationFrame(() => textarea.setSelectionRange(start, end));
   };
 
   // === Gestion images ===
@@ -153,17 +170,32 @@ export default function NoteEditor({
         fileDownloads={fileDownloads}
         onAddImage={handleAddImage}
         onAddFile={handleAddFile}
-        onInsertText={insertAtCursor} // insertion au curseur
+        onEdit={edit}
+        noteTitles={noteTitles}
+        allTags={allTags}
         onRemoveImage={handleRemoveImage}
         onRemoveFile={handleRemoveFile}
       />
 
       {/* --- Pied --- */}
-      <div className="flex justify-between mt-3">
+      <div className="flex justify-between items-center gap-2 mt-3">
         <span className="text-xs text-gray-400">
           {new Date(draft.updatedAt).toLocaleTimeString()}
         </span>
-        <div className="space-x-2">
+        <input
+          key={`${draft.id}/${folder}`}
+          defaultValue={folder}
+          list="folders"
+          aria-label="Dossier de la note"
+          placeholder="📁 Dossier"
+          onBlur={(e) => e.target.value.trim() !== folder && onMove(e.target.value.trim())}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          className="flex-1 min-w-0 max-w-48 px-2 py-1 text-sm bg-gray-800 rounded"
+        />
+        <datalist id="folders">
+          {folders.map((f) => <option key={f} value={f} />)}
+        </datalist>
+        <div className="ml-auto space-x-2">
           <button
             onClick={() => setView(NEXT_VIEW[view])}
             title="Changer de vue : édition, les deux, aperçu"

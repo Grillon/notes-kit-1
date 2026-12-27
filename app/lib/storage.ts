@@ -56,7 +56,7 @@ const ATTACHMENT_REF = /(\]\(\s*<?|\]:\s*<?)(image|file):(\d+)/g;
 
 type Exported<T> = Omit<T, 'data'> & { data: string };
 
-/** Associe chaque pièce importée à son double local (même note, nom et contenu). */
+/** Associe chaque pièce importée à son double local (même note ou même id, même nom, même contenu). */
 async function findExisting<T extends ImageData | FileData>(
   table: Table<T, number>,
   incoming: Exported<T>[]
@@ -69,6 +69,9 @@ async function findExisting<T extends ImageData | FileData>(
       .equals(item.noteId)
       .filter((local) => local.name === item.name)
       .toArray();
+    // Une pièce empruntée change de note à l'export : son id la fait reconnaître.
+    const sameId = item.id === undefined ? undefined : await table.get(item.id);
+    if (sameId?.name === item.name) candidates.push(sameId);
     for (const local of candidates) {
       if (payload(await blobToBase64(local.data)) === payload(item.data)) {
         known.set(item, local.id!);
@@ -99,13 +102,40 @@ async function addAttachments<T extends ImageData | FileData>(
   return ids;
 }
 
+/** Pièces citées par une note : { image: {3}, file: {1} } */
+function attachmentRefs(note: Note) {
+  const refs = { image: new Set<number>(), file: new Set<number>() };
+  for (const [, , kind, id] of (note.content || '').matchAll(ATTACHMENT_REF)) {
+    refs[kind as 'image' | 'file'].add(Number(id));
+  }
+  return refs;
+}
+
+/** Bilan d'un import, en nombre de notes. */
+export type ImportResult = { added: number; updated: number; restored: number; unchanged: number };
+
 /* === Storage API principale === */
 export const storage = {
+  /** Notes hors corbeille, de la plus récente à la plus ancienne. */
   async list(): Promise<Note[]> {
-    return db.notes.orderBy('updatedAt').reverse().toArray();
+    return db.notes.orderBy('updatedAt').reverse().filter((n) => !n.deletedAt).toArray();
   },
 
-  async create(): Promise<Note> {
+  async listTrash(): Promise<Note[]> {
+    const trash = await db.notes.filter((n) => !!n.deletedAt).toArray();
+    return trash.sort((a, b) => b.deletedAt!.localeCompare(a.deletedAt!));
+  },
+
+  /** Range une note sans la marquer comme modifiée. */
+  async organize(id: string, patch: Pick<Partial<Note>, 'folder' | 'pinned' | 'deletedAt'>) {
+    await db.notes.update(id, patch);
+  },
+
+  async renameFolder(from: string, to: string) {
+    await db.notes.filter((n) => n.folder === from).modify({ folder: to || undefined });
+  },
+
+  async create(folder?: string): Promise<Note> {
     const now = new Date().toISOString();
     const note: Note = {
       // Partie aléatoire : deux notes peuvent naître dans la même milliseconde.
@@ -114,21 +144,25 @@ export const storage = {
       content: '',
       createdAt: now,
       updatedAt: now,
+      ...(folder && { folder }),
     };
     await db.notes.add(note);
     return note;
   },
 
   async update(id: string, patch: Partial<Note>): Promise<Note | undefined> {
-    const note = await db.notes.get(id);
-    if (!note) return;
-    const updated = { ...note, ...patch, updatedAt: new Date().toISOString() };
-    await db.notes.put(updated);
-    return updated;
+    // Transaction : un rangement fait au même moment ne doit pas être écrasé.
+    return db.transaction('rw', db.notes, async () => {
+      const note = await db.notes.get(id);
+      if (!note) return undefined;
+      const updated = { ...note, ...patch, updatedAt: new Date().toISOString() };
+      await db.notes.put(updated);
+      return updated;
+    });
   },
 
   /**
-   * Supprime une note et ses pièces jointes. Celles qu'une autre note utilise
+   * Supprime définitivement une note et ses pièces jointes. Celles qu'une autre note utilise
    * encore sont conservées et rattachées à cette note.
    */
   async remove(id: string) {
@@ -156,32 +190,57 @@ export const storage = {
     });
   },
 
-  /* === EXPORT GLOBAL (notes + images + fichiers) === */
-  async export(): Promise<string> {
-    const notes = await db.notes.toArray();
-    const images = await db.images.toArray();
-    const files = await db.files.toArray();
+  /**
+   * Exporte les notes choisies, ou tout le coffre, avec leurs pièces jointes et
+   * celles qu'elles citent. La corbeille n'est jamais exportée.
+   */
+  async export(ids?: string[]): Promise<string> {
+    const live = await storage.list();
+    const wanted = ids && new Set(ids);
+    const notes = wanted ? live.filter((n) => wanted.has(n.id)) : live;
+    const exported = new Set(notes.map((n) => n.id));
+    const known = new Set(await db.notes.toCollection().primaryKeys());
 
-    const imageData = await Promise.all(
-      images.map(async (img) => ({
-        ...img,
-        data: await blobToBase64(img.data),
-      }))
-    );
+    const citedBy = { image: new Map<number, string>(), file: new Map<number, string>() };
+    for (const note of notes) {
+      const refs = attachmentRefs(note);
+      for (const kind of ['image', 'file'] as const) {
+        for (const id of refs[kind]) if (!citedBy[kind].has(id)) citedBy[kind].set(id, note.id);
+      }
+    }
 
-    const fileData = await Promise.all(
-      files.map(async (f) => ({
-        ...f,
-        data: await blobToBase64(f.data),
-      }))
-    );
+    const pick = async <T extends ImageData | FileData>(
+      table: Table<T, number>,
+      cited: Map<number, string>
+    ) => {
+      const rows: Exported<T>[] = [];
+      for (const row of await table.toArray()) {
+        const owned = exported.has(row.noteId);
+        const borrower = cited.get(row.id!);
+        // Pièce sans note connue : gardée dans une sauvegarde complète.
+        if (!owned && !borrower && (wanted || known.has(row.noteId))) continue;
+        rows.push({
+          ...row,
+          // Le destinataire n'a pas la note prêteuse : la pièce suit celle qui la cite.
+          noteId: owned ? row.noteId : (borrower ?? row.noteId),
+          data: await blobToBase64(row.data),
+        } as unknown as Exported<T>);
+      }
+      return rows;
+    };
 
-    return JSON.stringify({ notes, images: imageData, files: fileData }, null, 2);
+    const images = await pick(db.images, citedBy.image);
+    const files = await pick(db.files, citedBy.file);
+    return JSON.stringify({ notes, images, files }, null, 2);
   },
 
   /* === IMPORT (fusion intelligente, ne remplace pas tout) === */
-  async import(json: string) {
+  async import(json: string): Promise<ImportResult> {
     const { notes, images = [], files = [] } = JSON.parse(json);
+    if (!Array.isArray(notes) || notes.some((n) => typeof n?.id !== 'string')) {
+      throw new Error("Ce fichier n'est pas un export de Portable Notes");
+    }
+    const result: ImportResult = { added: 0, updated: 0, restored: 0, unchanged: 0 };
 
     // Lire un Blob dans une transaction IndexedDB la fermerait : les pièces
     // jointes déjà présentes sont donc repérées avant de l'ouvrir.
@@ -194,22 +253,35 @@ export const storage = {
 
       for (const note of notes) {
         const existing = await db.notes.get(note.id);
+        // Importer une note mise à la corbeille, c'est vouloir la retrouver.
+        if (existing?.deletedAt) await db.notes.update(note.id, { deletedAt: undefined });
         if (
           existing &&
           new Date(note.updatedAt).getTime() <= new Date(existing.updatedAt).getTime()
         ) {
+          result[existing.deletedAt ? 'restored' : 'unchanged']++;
           continue;
         }
-        const content = (note.content || '').replace(
+        const content = String(note.content ?? '').replace(
           ATTACHMENT_REF,
           (match: string, prefix: string, kind: string, id: string) => {
             const newId = (kind === 'image' ? imageIds : fileIds).get(Number(id));
             return newId === undefined ? match : `${prefix}${kind}:${newId}`;
           }
         );
-        await db.notes.put({ ...note, content });
+        // Le rangement local survit à un export plus ancien, qui l'ignore.
+        const kept = existing && { pinned: existing.pinned, folder: note.folder ?? existing.folder };
+        await db.notes.put({
+          ...note,
+          ...kept,
+          title: String(note.title ?? ''),
+          content,
+          deletedAt: undefined,
+        });
+        result[!existing ? 'added' : existing.deletedAt ? 'restored' : 'updated']++;
       }
     });
+    return result;
   },
 
   /* === IMAGES === */
@@ -255,69 +327,11 @@ export const storage = {
     await db.files.delete(id);
   },
 
-  /* === EXPORT INDIVIDUEL (note + images + fichiers liés) === */
-  /* === EXPORT INDIVIDUEL (note + images/fichiers référencés, même externes) === */
-async exportNote(noteId: string): Promise<string> {
-  const note = await db.notes.get(noteId);
-  if (!note) throw new Error('Note introuvable');
-
-  // --- Étape 1 : récupérer les références externes dans le contenu ---
-  const content = note.content || '';
-  const imageIds = Array.from(content.matchAll(/image:(\d+)/g)).map((m) => Number(m[1]));
-  const fileIds = Array.from(content.matchAll(/file:(\d+)/g)).map((m) => Number(m[1]));
-
-  // --- Étape 2 : récupérer les images et fichiers (internes + externes) ---
-  const ownImages = await db.images.where('noteId').equals(noteId).toArray();
-  const refImages =
-    imageIds.length > 0
-      ? await db.images.where('id').anyOf(imageIds).toArray()
-      : [];
-  const allImages = [...ownImages, ...refImages].reduce((acc, img) => {
-    if (!acc.some((i) => i.id === img.id)) acc.push(img);
-    return acc;
-  }, [] as ImageData[]);
-
-  const ownFiles = await db.files.where('noteId').equals(noteId).toArray();
-  const refFiles =
-    fileIds.length > 0
-      ? await db.files.where('id').anyOf(fileIds).toArray()
-      : [];
-  const allFiles = [...ownFiles, ...refFiles].reduce((acc, f) => {
-    if (!acc.some((i) => i.id === f.id)) acc.push(f);
-    return acc;
-  }, [] as FileData[]);
-
-  // --- Étape 3 : convertir en base64 ---
-  const imageData = await Promise.all(
-    allImages.map(async (img) => ({
-      ...img,
-      data: await blobToBase64(img.data),
-    }))
-  );
-  const fileData = await Promise.all(
-    allFiles.map(async (f) => ({
-      ...f,
-      data: await blobToBase64(f.data),
-    }))
-  );
-
-  // --- Étape 4 : produire le JSON complet ---
-  return JSON.stringify(
-    {
-      notes: [note],
-      images: imageData,
-      files: fileData,
-    },
-    null,
-    2
-  );
-},
   async listAllImages(): Promise<ImageData[]> {
-  return db.images.toArray();
-},
+    return db.images.toArray();
+  },
 
-async listAllFiles(): Promise<FileData[]> {
-  return db.files.toArray();
-},
-
+  async listAllFiles(): Promise<FileData[]> {
+    return db.files.toArray();
+  },
 };

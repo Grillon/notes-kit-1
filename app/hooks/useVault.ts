@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { storage } from '../lib/storage';
 import type { Note } from '../types';
 import { extractTags } from '../lib/markdown-utils';
+import { inFolder, sortNotes, type FolderFilter, type Sort } from '../lib/organize';
 import { clearRescue, restoreRescues, saveRescue } from '../lib/rescue';
 import { searchNotes } from '../lib/search';
 
@@ -17,10 +18,21 @@ export function useVault() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [active, setActiveNote] = useState<Note | null>(null);
   const [draft, setDraft] = useState<Note | null>(null);
+  const [trash, setTrash] = useState<Note[]>([]);
   const [search, setSearch] = useState('');
+  const [folder, setFolder] = useState<FolderFilter>(null);
+  const [sort, setSort] = useState<Sort>('recent');
 
   const saved = useRef<Note | null>(null); // dernière version enregistrée de la note active
   const pending = useRef<Note | null>(null); // brouillon modifié, pas encore enregistré
+
+  /* === Relit les notes et la corbeille === */
+  const refresh = useCallback(async () => {
+    const [all, deleted] = await Promise.all([storage.list(), storage.listTrash()]);
+    setNotes(all);
+    setTrash(deleted);
+    return all;
+  }, []);
 
   /* === Enregistrement immédiat du brouillon en attente === */
   const flush = useCallback(async () => {
@@ -70,12 +82,10 @@ export function useVault() {
   /* === Chargement initial === */
   useEffect(() => {
     (async () => {
-      let all = await storage.list();
-      if (await restoreRescues(all)) all = await storage.list();
-      setNotes(all);
-      setActive(all[0] ?? null);
+      await restoreRescues(await storage.list());
+      setActive((await refresh())[0] ?? null);
     })();
-  }, [setActive]);
+  }, [refresh, setActive]);
 
   /* === Autosave différée (brouillon → DB), seulement si le texte a changé === */
   useEffect(() => {
@@ -88,12 +98,16 @@ export function useVault() {
     return () => clearTimeout(t);
   }, [draft, flush]);
 
-  /* === Filtrage par recherche === */
-  const filtered = useMemo(() => searchNotes(notes, search), [notes, search]);
+  /* === Notes affichées : dossier, recherche, puis tri === */
+  const filtered = useMemo(
+    () => sortNotes(searchNotes(inFolder(notes, folder), search), sort),
+    [notes, folder, search, sort]
+  );
 
   return {
     notes,
-    setNotes,
+    trash,
+    refresh,
     active,
     setActive,
     draft,
@@ -101,6 +115,10 @@ export function useVault() {
     flush,
     search,
     setSearch,
+    folder,
+    setFolder,
+    sort,
+    setSort,
     filtered,
   };
 }

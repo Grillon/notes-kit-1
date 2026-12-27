@@ -21,17 +21,22 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 
 ---
 
-## 🚀 Fonctionnalités actuelles (`v0.x`)
+## 🚀 Fonctionnalités (`v1.0`)
 
 | Catégorie | Description |
 |------------|-------------|
 | 💾 Stockage local | Sauvegarde automatique dans IndexedDB (Dexie.js) |
-| 📝 Éditeur Markdown | Support des images, balises `{width=...}` `{align=center}`, tags `#motclé` |
-| 🖼️ Images intégrées | Insertion et affichage d’images locales (Blob base64) |
-| 🧭 Navigation | Liste de notes + tags filtrables, mode mobile |
-| 🔁 Import / Export | Fichiers JSON en clair ou `.pen.json` chiffrés |
-| 🔐 Chiffrement | AES-GCM + PBKDF2-SHA256 (WebCrypto, 100 % local) |
+| 📝 Éditeur Markdown | Tout est dans la barre d’outils : titres, listes, tâches, code, tableaux, tags, liens, images |
+| 🔗 Liens entre notes | `[[Titre]]` ouvre la note |
+| 🗂️ Rangement | Dossiers, notes épinglées, tri, tags, recherche |
+| 🗑️ Corbeille | Une note supprimée se restaure ; la corbeille ne se vide jamais seule et n’est jamais exportée |
+| 🔐 Export | Tout le coffre, un dossier, un tag ou des notes choisies. Chiffré par défaut, en clair sur demande |
+| 🔁 Import | Reconnaît les fichiers chiffrés ou non, et fusionne sans doublon |
+| ⇄ Échange direct | Le fichier chiffré se transmet avec [PairDrop](https://pairdrop.net/) ou le partage de l’appareil |
 | 🧩 PWA | Fonctionne hors ligne, installable en local |
+
+> Les exports sont chiffrés (AES-GCM, PBKDF2-SHA256). Les notes gardées dans le
+> navigateur ne le sont pas : protégez l’accès à votre appareil.
 
 ---
 
@@ -56,12 +61,17 @@ app/
 ├─ components/
 │  ├─ Sidebar.tsx         → Liste des notes / tags / actions
 │  ├─ NoteEditor.tsx      → Éditeur Markdown avec preview et images
+│  ├─ NoteToolbar.tsx     → Mise en forme, tags, liens, images, fichiers
+│  ├─ ExportDialog.tsx    → Export complet ou sélectif, chiffré par défaut
+│  ├─ PasswordDialog.tsx  → Mot de passe d’un fichier importé
 │
 ├─ hooks/
 │  └─ useVault.ts         → Logique principale (notes, autosave, recherche)
 │
 ├─ lib/
 │  ├─ storage.ts          → IndexedDB (Dexie)
+│  ├─ markdown-edit.ts    → Mise en forme de la sélection
+│  ├─ organize.ts         → Dossiers et tri
 │  ├─ markdown-utils.ts   → Extracteurs de tags, transform Markdown
 │  ├─ crypto-pen.ts       → Chiffrement AES-GCM (export/import chiffrés)
 │  └─ remarkAttributes.ts → Support des attributs Markdown
@@ -75,7 +85,7 @@ app/
 
 La version et le commit déployés s’affichent en haut du panneau de gauche.
 La version vient de `package.json` ; pour la changer :
-`npm version 0.7.9 --no-git-tag-version`
+`npm version 1.0.1 --no-git-tag-version`
 
 ## 🚦 Déploiement
 
@@ -98,7 +108,7 @@ Les fichiers chiffrés sont auto-contenus :
 {
   "format": "pen",
   "version": 1,
-  "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iterations": 150000, "salt_b64": "..." },
+  "kdf": { "name": "PBKDF2", "hash": "SHA-256", "iterations": 600000, "salt_b64": "..." },
   "cipher": { "name": "AES-GCM", "iv_b64": "..." },
   "ct_b64": "...",
   "meta": { "date": "...", "notes": 3 }
@@ -114,8 +124,8 @@ Tout le chiffrement et le déchiffrement s’effectuent dans ton navigateur.
 
 | Phase    | Objectif                                                                | Statut                    |
 | -------- | ----------------------------------------------------------------------- | ------------------------- |
-| **v0.x** | Prototype fonctionnel : notes + images, import/export clair ou chiffré  | ✅ en cours                |
-| **v1.0** | Vault complet : gestion multi-objets, classification, automation locale | 🧩 en conception          |
+| **v0.x** | Prototype fonctionnel : notes + images, import/export clair ou chiffré  | ✅ terminé |
+| **v1.0** | Vault organisé : dossiers, corbeille, exports sélectifs, échange par PairDrop | ✅ en cours |
 | **v2.0** | Version **locale WebAssembly** (moteur et base embarqués, sans JS)      | 💡 objectif à moyen terme |
 | **v3.0** | Synchronisation optionnelle entre vaults (pair-à-pair, chiffrée)        | 🚀 vision finale          |
 

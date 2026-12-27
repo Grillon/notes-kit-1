@@ -243,7 +243,7 @@ describe('import : renumérotation', () => {
   });
 });
 
-describe('exportNote', () => {
+describe('export sélectif', () => {
   it("inclut les pièces jointes d'autres notes référencées, sans doublon", async () => {
     await db.notes.bulkAdd([note('a'), note('b')]);
     const own = await storage.addImage('a', file('1', 'own.png'));
@@ -254,13 +254,87 @@ describe('exportNote', () => {
       content: `![](image:${own.id}) ![](image:${ext.id}) [d](file:${extFile.id})`,
     });
 
-    const out = JSON.parse(await storage.exportNote('a'));
+    const out = JSON.parse(await storage.export(['a']));
     expect(out.notes.map((n: Note) => n.id)).toEqual(['a']);
     expect(out.images.map((i: { name: string }) => i.name)).toEqual(['own.png', 'ext.png']);
     expect(out.files.map((f: { name: string }) => f.name)).toEqual(['doc.txt']);
   });
 
-  it('échoue si la note est introuvable', async () => {
-    await expect(storage.exportNote('absente')).rejects.toThrow('Note introuvable');
+  it("n'emporte pas une pièce seulement mentionnée dans le texte", async () => {
+    await db.notes.bulkAdd([note('a'), note('b')]);
+    const secret = await storage.addImage('b', file('secret'));
+    await storage.update('a', { content: `voir image:${secret.id}` });
+    expect(JSON.parse(await storage.export(['a'])).images).toEqual([]);
+  });
+
+  it('confie une image empruntée au destinataire, sans doublon chez personne', async () => {
+    await freshVault();
+    await db.notes.bulkAdd([note('a'), note('b')]);
+    const img = await storage.addImage('b', file('pixels'));
+    await db.notes.update('a', { content: `![](image:${img.id})` });
+    const json = await storage.export(['a']);
+
+    await storage.import(json); // retour chez l'expéditeur
+    expect(await storage.listAllImages()).toMatchObject([{ id: img.id, noteId: 'b' }]);
+
+    await freshVault();
+    await storage.import(json);
+    await storage.import(json);
+    expect(await storage.listAllImages()).toMatchObject([{ noteId: 'a' }]);
+    await storage.remove('a');
+    expect(await storage.listAllImages()).toEqual([]);
+  });
+});
+
+describe('rangement et corbeille', () => {
+  it('épingle, range et jette sans changer la date de modification', async () => {
+    await db.notes.add(note('a'));
+    await storage.organize('a', { pinned: true, folder: 'Travail' });
+    expect(await storage.list()).toEqual([note('a', { pinned: true, folder: 'Travail' })]);
+    await storage.organize('a', { deletedAt: '2025-02-01T00:00:00.000Z' });
+    expect(await storage.list()).toEqual([]);
+    expect(await storage.listTrash()).toMatchObject([{ id: 'a', updatedAt: note('a').updatedAt }]);
+    await storage.organize('a', { deletedAt: undefined });
+    expect((await storage.list()).length).toBe(1);
+  });
+
+  it('crée dans un dossier, le renomme et le vide', async () => {
+    const n = await storage.create('Projets');
+    await storage.renameFolder('Projets', 'Archives');
+    expect((await db.notes.get(n.id))!.folder).toBe('Archives');
+    await storage.renameFolder('Archives', '');
+    expect((await db.notes.get(n.id))!.folder).toBeUndefined();
+  });
+
+  it("n'exporte jamais la corbeille ni ses pièces, sauf si une autre note les cite", async () => {
+    await db.notes.bulkAdd([note('a'), note('t', { deletedAt: '2025-02-01T00:00:00.000Z' })]);
+    const cited = await storage.addImage('t', file('1', 'citee.png'));
+    await storage.addImage('t', file('2', 'perdue.png'));
+    await db.notes.update('a', { content: `![](image:${cited.id})` });
+    for (const ids of [undefined, ['a', 't']]) {
+      const out = JSON.parse(await storage.export(ids));
+      expect(out.notes.map((n: Note) => n.id)).toEqual(['a']);
+      expect(out.images.map((i: { name: string }) => i.name)).toEqual(['citee.png']);
+    }
+  });
+
+  it("restaure une note jetée quand on l'importe, même plus ancienne", async () => {
+    await db.notes.add(note('a', { content: 'local', deletedAt: '2025-02-01T00:00:00.000Z' }));
+    const old = note('a', { content: 'ancien', updatedAt: '2024-01-01T00:00:00.000Z' });
+    expect(await storage.import(JSON.stringify({ notes: [old] }))).toMatchObject({ restored: 1 });
+    expect(await storage.list()).toMatchObject([{ id: 'a', content: 'local' }]);
+  });
+
+  it("garde le rangement local quand l'export importé l'ignore", async () => {
+    await db.notes.add(note('a', { folder: 'Travail', pinned: true }));
+    const newer = note('a', { content: 'neuf', updatedAt: '2025-06-01T00:00:00.000Z' });
+    const result = await storage.import(JSON.stringify({ notes: [newer, note('b'), newer] }));
+    expect(result).toEqual({ added: 1, updated: 1, restored: 0, unchanged: 1 });
+    expect(await db.notes.get('a')).toMatchObject({ content: 'neuf', folder: 'Travail', pinned: true });
+  });
+
+  it("refuse un fichier qui n'est pas un export", async () => {
+    await expect(storage.import('{}')).rejects.toThrow('Portable Notes');
+    await expect(storage.import('{"notes":[{}]}')).rejects.toThrow('Portable Notes');
   });
 });

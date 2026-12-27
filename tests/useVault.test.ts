@@ -5,7 +5,7 @@ import { useVault } from '../app/hooks/useVault';
 import { storage } from '../app/lib/storage';
 import type { Note } from '../app/types';
 
-vi.mock('../app/lib/storage', () => ({ storage: { list: vi.fn(), update: vi.fn() } }));
+vi.mock('../app/lib/storage', () => ({ storage: { list: vi.fn(), listTrash: async () => [], update: vi.fn() } }));
 
 const note = (id: string, content = ''): Note => ({
   id,
@@ -104,6 +104,19 @@ describe('useVault', () => {
     act(() => result.current.setActive(b));
     act(() => result.current.setActive(result.current.notes[0]));
     expect(result.current.draft).toMatchObject({ id: 'a', content: 'modifié' });
+  });
+
+  it('filtre par dossier et trie, notes épinglées en tête', async () => {
+    const c = { ...note('c'), title: 'Abricot', folder: 'Fruits' };
+    vi.mocked(storage.list).mockResolvedValue([a, { ...b, pinned: true }, c]);
+    const { result } = await setup();
+    const ids = () => result.current.filtered.map((n) => n.id);
+    act(() => result.current.setSort('title'));
+    expect(ids()).toEqual(['b', 'c', 'a']);
+    act(() => result.current.setFolder('Fruits'));
+    expect(ids()).toEqual(['c']);
+    act(() => result.current.setFolder(''));
+    expect(ids()).toEqual(['b', 'a']);
   });
 
   it.each([

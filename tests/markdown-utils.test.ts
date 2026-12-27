@@ -14,6 +14,10 @@ describe('extractTags', () => {
     expect(extractTags('# Titre\n## Sous-titre')).toEqual([]);
   });
 
+  it("ne prend pas l'ancre d'une adresse pour un tag", () => {
+    expect(extractTags('https://x.fr/#intro https://x.fr/p#fin (#vrai) #autre')).toEqual(['vrai', 'autre']);
+  });
+
   it('renvoie une liste vide sans tag', () => {
     expect(extractTags('')).toEqual([]);
   });

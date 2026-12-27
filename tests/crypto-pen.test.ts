@@ -50,6 +50,23 @@ describe('crypto-pen', () => {
     expect(await decryptVault('pw', await encryptVault('pw', big))).toEqual(big);
   });
 
+  it('lit les fichiers des versions précédentes (150 000 itérations)', async () => {
+    const old = {
+      format: 'pen', version: 1,
+      kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: 150000, salt_b64: 'RJ4o+S4Lgny3c4l4HNnqqA==' },
+      cipher: { name: 'AES-GCM', iv_b64: 'eDe6QPptnqhWFZJT' },
+      ct_b64: 'sjJuZVVLMPmD/nONb7rKo4GToTPHzthbBSfDfl74YJF1ddXWKETDbQ==',
+    } as const;
+    expect(await decryptVault('ancien', old)).toEqual({ notes: [{ id: 'n_1' }] });
+  });
+
+  it('refuse un nombre d’itérations démesuré', async () => {
+    const box = await encryptVault('pw', vault);
+    await expect(
+      decryptVault('pw', { ...box, kdf: { ...box.kdf, iterations: 1e12 } })
+    ).rejects.toThrow('invalide');
+  });
+
   it("dérive la clé avec le nombre d'itérations du conteneur", async () => {
     const box = await encryptVault('pw', vault);
     await expect(

@@ -5,6 +5,11 @@ export interface Note {
   createdAt: string;
   updatedAt: string;
   tags?: string[];
+  // Rangement. Champs facultatifs, sans index : la base reste lisible par les
+  // versions précédentes. Les modifier ne change pas updatedAt.
+  folder?: string;
+  pinned?: boolean;
+  deletedAt?: string; // présent : la note est à la corbeille
 }
 
 export interface ImageData {
