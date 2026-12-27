@@ -45,7 +45,7 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
   - [`remark-attributes`](https://github.com/arobase-che/remark-attributes)
   - [`rehype-highlight`](https://github.com/rehypejs/rehype-highlight)
 - **Chiffrement** : API WebCrypto (AES-GCM / PBKDF2)
-- **PWA** : [next-pwa](https://github.com/shadowwalker/next-pwa)
+- **Hors ligne** : service worker généré après le build (`scripts/build-sw.mjs`)
 
 ---
 
