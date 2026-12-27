@@ -1,3 +1,5 @@
+import { codeRows } from './markdown-utils';
+
 /** Texte de remplacement de [from, to[, puis sélection à poser. */
 export type Edit = { from: number; to: number; text: string; start: number; end: number };
 
@@ -121,4 +123,59 @@ export function tagSyntax(input: string): string {
   const tag = input.trim().replace(/^#/, '').replace(/'/g, '’').replace(/\s+/g, ' ').trim();
   if (!tag) return '';
   return /^[\p{L}\p{M}\p{N}_]+$/u.test(tag) ? `#${tag}` : `#'${tag}'`;
+}
+
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/;
+const LIST_ROW = /^(\s*(?:> ?)*)([-*+]|\d+[.)])(\s+)(\[[ xX]\](?:\s+|$))?(.*)$/;
+const QUOTE_ROW = /^(\s*(?:> ?)+)(.*)$/;
+
+/**
+ * Touche Entrée : poursuit la liste, la citation ou le tableau de la ligne.
+ * Sur une ligne encore vide, en sort. null : simple retour à la ligne.
+ */
+export function continueLine(value: string, caret: number): Edit | null {
+  const from = value.lastIndexOf('\n', caret - 1) + 1;
+  const rows = value.split('\n');
+  const i = value.slice(0, from).split('\n').length - 1;
+  const row = rows[i];
+  const to = from + row.length;
+  const column = caret - from;
+  if (column === 0 || codeRows(rows)[i]) return null;
+
+  if (TABLE_ROW.test(row)) {
+    const above = i > 0 && TABLE_ROW.test(rows[i - 1]);
+    const cells = row.trim().replace(/\\\|/g, '').split('|').slice(1, -1);
+    const blank = cells.every((c) => !c.trim());
+    if (blank && !above) return null;
+    // La ligne vide laissée derrière sépare le tableau du texte qui suit.
+    if (blank) return { from, to, text: '\n', start: from + 1, end: from + 1 };
+    const next = rows[i + 1] ?? '';
+    const header = TABLE_RULE.test(next);
+    const alone = !above && !TABLE_ROW.test(next) && !TABLE_RULE.test(row);
+    const at = header ? to + 1 + next.length : to;
+    const lead = alone ? `\n|${' --- |'.repeat(cells.length)}\n` : '\n';
+    const start = at + lead.length + 2;
+    return { from: at, to: at, text: `${lead}|${'  |'.repeat(cells.length)}`, start, end: start };
+  }
+
+  const list = row.match(LIST_ROW);
+  const quote = list ? null : row.match(QUOTE_ROW);
+  if (!list && !quote) return null;
+  const lead = (list ?? quote)![1];
+  const content = list ? list[5] : quote![2];
+  if (!content.trim()) {
+    // Une liste citée s'arrête, la citation continue.
+    const text = list && lead.includes('>') ? lead : '';
+    return { from, to, text, start: from + text.length, end: from + text.length };
+  }
+  if (column < row.length - content.length) return null; // dans la marque
+  let mark = '';
+  if (list) {
+    const number = parseInt(list[2], 10);
+    mark = (isNaN(number) ? list[2] : `${number + 1}${list[2].slice(-1)}`) + list[3];
+    if (list[4]) mark += '[ ] ';
+  }
+  const text = `\n${lead}${mark}`;
+  return { from: caret, to: caret, text, start: caret + text.length, end: caret + text.length };
 }

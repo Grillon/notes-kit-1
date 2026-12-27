@@ -167,4 +167,90 @@ img[style*="display:block"] {
   text-align: initial;
 }
 
+/* === Mindmap : arbre de gauche à droite, traits dans la couleur de la branche === */
+.mindmap {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  padding: 0.5rem 0;
+  font-size: 0.9rem;
+}
 
+.mindmap > ul {
+  color: #6b7280;
+}
+
+.mindmap-frame {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #4b5563 transparent;
+}
+
+.mindmap li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0.25rem 0 0.25rem 0.8rem;
+}
+
+.mindmap ul {
+  position: relative;
+  margin-left: 0.8rem;
+}
+
+/* Trait du parent vers ses branches, puis de la tige vers chacune. */
+.mindmap ul::before,
+.mindmap li::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 0.8rem;
+  border-top: 2px solid currentColor;
+}
+.mindmap ul::before {
+  left: -0.8rem;
+}
+.mindmap li::before {
+  left: 0;
+}
+
+/* Tige verticale, arrêtée à la première et à la dernière branche. */
+.mindmap li::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid currentColor;
+}
+.mindmap li:first-child::after {
+  top: 50%;
+}
+.mindmap li:last-child::after {
+  bottom: calc(50% - 2px);
+}
+.mindmap li:only-child::after {
+  display: none;
+}
+
+.mindmap-node {
+  max-width: 14rem;
+  padding: 0.2rem 0.6rem;
+  border: 2px solid currentColor;
+  border-radius: 0.6rem;
+  background-color: #111827;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.mindmap-root {
+  max-width: 10rem;
+  color: #93c5fd;
+  font-weight: 700;
+}
+.mindmap-link {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.mindmap-link:hover {
+  background-color: #374151;
+}

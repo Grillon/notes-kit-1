@@ -11,7 +11,8 @@ import { storage } from '../lib/storage';
 import { remarkAttributes } from '../lib/remarkAttributes';
 import { useObjectURLs } from '../hooks/useObjectURLs';
 import { remarkDownloads } from '../lib/remarkDownloads';
-import type { Edit } from '../lib/markdown-edit';
+import { continueLine, type Edit } from '../lib/markdown-edit';
+import MindMap from './MindMap';
 import { stepLines, toggleStep } from '../lib/kanban';
 import { rehypeSteps } from '../lib/rehypeSteps';
 import CardSheet, { type CardPatch } from './CardSheet';
@@ -23,6 +24,11 @@ type Props = {
   setDraft: React.Dispatch<React.SetStateAction<Note | null>>;
   deleteNote: () => void;
   onOpenNote: (slug: string) => void;
+  /** Notes du coffre, pour situer celle-ci sur sa mindmap. */
+  notes: Note[];
+  onOpen: (n: Note) => void;
+  /** Revient à la vue précédente ; absent s'il n'y en a pas. */
+  onBack?: () => void;
   /** Note enregistrée, si elle est une carte du kanban. */
   card: Note | null;
   onCardChange: (patch: CardPatch) => void;
@@ -50,6 +56,9 @@ export default function NoteEditor({
   setDraft,
   deleteNote,
   onOpenNote,
+  notes,
+  onOpen,
+  onBack,
   card,
   onCardChange,
   onShowBoard,
@@ -67,6 +76,7 @@ export default function NoteEditor({
   const [allFiles, setAllFiles] = useState<FileData[]>([]);
   const [allImages, setAllImages] = useState<ImageData[]>([]);
   const [view, setView] = useState<View>('both');
+  const [map, setMap] = useState(false); // mindmap à la place de l'aperçu
   const [mobileTab, setMobileTab] = useState<'edit' | 'preview'>('edit');
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -118,8 +128,36 @@ export default function NoteEditor({
       const content = value.slice(0, from) + text + value.slice(to);
       setDraft((d) => d && { ...d, content });
     }
-    requestAnimationFrame(() => textarea.setSelectionRange(start, end));
+    // Aussitôt si le texte est en place : la frappe suivante doit tomber juste.
+    if (inserted) textarea.setSelectionRange(start, end);
+    else requestAnimationFrame(() => textarea.setSelectionRange(start, end));
   };
+
+  // === Entrée : poursuivre la liste, la citation ou le tableau ===
+  const enterPressed = useRef(false);
+  const continueBlock = (e: Event) => {
+    const textarea = textAreaRef.current;
+    if (!textarea || textarea.selectionStart !== textarea.selectionEnd) return;
+    const change = continueLine(textarea.value, textarea.selectionStart);
+    if (!change) return;
+    e.preventDefault();
+    edit(() => change);
+  };
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    enterPressed.current = e.key === 'Enter';
+    const plainEnter = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+    if (plainEnter && !e.nativeEvent.isComposing) continueBlock(e.nativeEvent);
+  };
+  // Certains claviers Android n'annoncent pas Entrée, seulement son effet.
+  // L'évènement onBeforeInput de React n'est pas celui du navigateur.
+  useEffect(() => {
+    const textarea = textAreaRef.current;
+    const onBeforeInput = (e: InputEvent) => {
+      if (e.inputType === 'insertLineBreak' && !enterPressed.current) continueBlock(e);
+    };
+    textarea?.addEventListener('beforeinput', onBeforeInput);
+    return () => textarea?.removeEventListener('beforeinput', onBeforeInput);
+  });
 
   // === Gestion images ===
   const handleAddImage = async (file: File) => {
@@ -177,6 +215,11 @@ export default function NoteEditor({
     <>
       {/* === Titre === */}
       <div className="flex gap-2 text-2xl border-b border-gray-700 mb-3">
+        {onBack && (
+          <button onClick={onBack} title="Revenir à la vue précédente" className="text-gray-400 hover:text-gray-200">
+            ←
+          </button>
+        )}
         {card && <span className="text-gray-400" title="Carte du kanban">[K]</span>}
         <input
           value={draft.title}
@@ -274,6 +317,7 @@ export default function NoteEditor({
               ref={textAreaRef}
               value={draft.content}
               onChange={(e) => setDraft((d) => d && { ...d, content: e.target.value })}
+              onKeyDown={handleKeyDown}
               placeholder="Contenu (Markdown)..."
               rows={16}
               className="w-full p-2 bg-gray-800 rounded-lg focus:outline-none"
@@ -298,41 +342,53 @@ export default function NoteEditor({
         <div
           className={`${
             mobileTab === 'preview' ? 'block' : 'hidden'
-          } ${view === 'edit' ? 'md:hidden' : 'md:block'} flex-1 p-3 bg-gray-800 rounded border border-gray-700 markdown-preview overflow-auto`}
-          onClick={handlePreviewClick}
-          onChange={handleStep}
+          } ${view === 'edit' ? 'md:hidden' : 'md:block'} flex-1 min-w-0 p-3 bg-gray-800 rounded border border-gray-700`}
         >
-          <ReactMarkdown
-            remarkPlugins={[
-              remarkGfm,
-              remarkAttributes,
-              [remarkDownloads, { images: allImages, files: allFiles }],
-            ]}
-            rehypePlugins={[rehypeHighlight, [rehypeSteps, { lines: steps }]]}
-            urlTransform={(src, key) => {
-              const s = src.trim();
-              if (!s) return null;
-              if (s.startsWith('image:')) {
-                const urls = key === 'src' ? imageURLs : imageDownloads;
-                return urls.get(Number(s.slice(6))) ?? null;
-              }
-              if (s.startsWith('file:')) return fileDownloads.get(Number(s.slice(5))) ?? null;
-              return s;
-            }}
+          <button
+            onClick={() => setMap(!map)}
+            className="float-right ml-2 px-2 py-1 text-sm bg-gray-700 rounded hover:bg-gray-600"
           >
-            {renderMarkdown(draft.content)}
-          </ReactMarkdown>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {extractTags(draft.content).map((tag) => (
-              <button
-                key={tag}
-                onClick={() => setSearch('#' + tag)}
-                className="px-2 py-1 text-sm bg-gray-800 rounded hover:bg-gray-700 text-blue-400 border border-gray-700"
-              >
-                #{tag}
-              </button>
-            ))}
-          </div>
+            {map ? '📄 Texte' : '🧠 Mindmap'}
+          </button>
+          {map ? (
+            <div className="clear-both mindmap-frame">
+              <MindMap note={{ ...draft, stage: card?.stage }} notes={notes} onOpen={onOpen} />
+            </div>
+          ) : (
+            <div className="markdown-preview overflow-auto" onClick={handlePreviewClick} onChange={handleStep}>
+            <ReactMarkdown
+              remarkPlugins={[
+                remarkGfm,
+                remarkAttributes,
+                [remarkDownloads, { images: allImages, files: allFiles }],
+              ]}
+              rehypePlugins={[rehypeHighlight, [rehypeSteps, { lines: steps }]]}
+              urlTransform={(src, key) => {
+                const s = src.trim();
+                if (!s) return null;
+                if (s.startsWith('image:')) {
+                  const urls = key === 'src' ? imageURLs : imageDownloads;
+                  return urls.get(Number(s.slice(6))) ?? null;
+                }
+                if (s.startsWith('file:')) return fileDownloads.get(Number(s.slice(5))) ?? null;
+                return s;
+              }}
+            >
+              {renderMarkdown(draft.content)}
+            </ReactMarkdown>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {extractTags(draft.content).map((tag) => (
+                <button
+                  key={tag}
+                  onClick={() => setSearch('#' + tag)}
+                  className="px-2 py-1 text-sm bg-gray-800 rounded hover:bg-gray-700 text-blue-400 border border-gray-700"
+                >
+                  #{tag}
+                </button>
+              ))}
+            </div>
+            </div>
+          )}
         </div>
       </div>
     </>

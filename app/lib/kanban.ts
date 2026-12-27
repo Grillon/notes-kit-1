@@ -1,6 +1,7 @@
 import type { Note, Priority, Stage } from '../types';
 import { day } from './dates';
 import type { Edit } from './markdown-edit';
+import { codeRows } from './markdown-utils';
 
 /** Colonnes, de gauche à droite. Classes entières : Tailwind les lit telles quelles. */
 export const STAGES: { id: Stage; label: string; frame: string; text: string }[] = [
@@ -63,12 +64,9 @@ type Section = { title: string; level: number; start: number; end: number };
 /** Titres du texte, hors blocs de code, avec les lignes ]start, end[ qu'ils couvrent. */
 function sections(rows: string[]): Section[] {
   const found: Section[] = [];
-  let fence = '';
+  const code = codeRows(rows);
   rows.forEach((row, i) => {
-    const mark = row.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
-    if (mark && !fence) fence = mark;
-    else if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = '';
-    const heading = !fence && !mark && row.match(HEADING);
+    const heading = !code[i] && row.match(HEADING);
     if (heading) {
       found.push({ title: heading[2], level: heading[1].length, start: i, end: rows.length });
     }
