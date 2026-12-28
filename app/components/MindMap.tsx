@@ -2,9 +2,9 @@
 import { useMemo, useState } from 'react';
 import type { Note } from '../types';
 import { noteLabel } from '../lib/kanban';
-import { linkTree, tagNotes, tagTree, type Twig } from '../lib/tree';
+import { tagNotes, tagTree, type Twig } from '../lib/tree';
+import LevelMap from './LevelMap';
 import LinkMap from './LinkMap';
-import { COLORS } from './MapArrows';
 import TreeMap from './TreeMap';
 
 type Props = {
@@ -23,7 +23,6 @@ const KINDS = [
 ] as const;
 type Kind = (typeof KINDS)[number][0];
 const LEVELS = [1, 2, 3];
-const WAYS = { in: 'Notes qui citent', out: 'Notes citées', both: 'Se citent mutuellement' };
 
 /** Dernier choix, gardé d'une visite à l'autre : « levels:2 ». */
 const KEY = process.env.APP_DEV ? 'portable-notes-dev-mindmap' : 'portable-notes-mindmap';
@@ -85,43 +84,13 @@ export default function MindMap({ note, notes, onOpen, side }: Props) {
         )}
       </div>
       {kind === 'links' && <LinkMap note={note} notes={notes} onOpen={onOpen} />}
-      {kind === 'levels' && <Levels root={root} notes={current} content={content} depth={depth} onOpen={onOpen} />}
+      {kind === 'levels' && <LevelMap id={id} label={label} notes={current} depth={depth} onOpen={onOpen} />}
       {kind === 'tags' && <Tags key={id} root={root} notes={current} content={content} onOpen={onOpen} />}
     </div>
   );
 }
 
 type ViewProps = { root: Twig; notes: Note[]; content: string; onOpen: (n: Note) => void };
-
-function Levels({ root, notes, content, depth, onOpen }: ViewProps & { depth: number }) {
-  const { above, below } = useMemo(
-    () => linkTree(notes, { id: root.key, content }, depth),
-    [notes, root.key, content, depth]
-  );
-  if (!above.length && !below.length) {
-    return (
-      <p className="text-sm text-gray-400">
-        Aucun lien pour l’instant. Ajoutez-en depuis l’onglet « Tags et liens ».
-      </p>
-    );
-  }
-  const ways = new Set<string>();
-  const walk = (t: Twig) => {
-    if (t.way) ways.add(t.way);
-    t.children.forEach(walk);
-  };
-  [...above, ...below].forEach(walk);
-  return (
-    <>
-      <TreeMap root={root} above={above} below={below} onPick={(t) => t.note && onOpen(t.note)} />
-      <p className="mt-2 flex flex-wrap gap-x-4 text-xs">
-        {(['in', 'out', 'both'] as const).filter((way) => ways.has(way)).map((way) => (
-          <span key={way} style={{ color: COLORS[way] }}>● {WAYS[way]}</span>
-        ))}
-      </p>
-    </>
-  );
-}
 
 function Tags({ root, notes, content, onOpen }: ViewProps) {
   const [tag, setTag] = useState<string | null>(null); // tag mis au centre
@@ -130,7 +99,7 @@ function Tags({ root, notes, content, onOpen }: ViewProps) {
     () => (tag ? { key: `#${tag}`, label: `#${tag}`, tag, children: [] } : root),
     [tag, root]
   );
-  const below = useMemo(
+  const twigs = useMemo(
     () => (tag ? tagNotes(notes, tag) : tagTree(notes, { id: root.key, content }, unfolded)),
     [notes, root.key, content, tag, unfolded]
   );
@@ -140,7 +109,7 @@ function Tags({ root, notes, content, onOpen }: ViewProps) {
     else if (t.note?.id === root.key) setTag(null); // déjà ouverte : la remettre au centre
     else if (t.note) onOpen(t.note);
   };
-  if (!tag && !below.length) {
+  if (!tag && !twigs.length) {
     return (
       <p className="text-sm text-gray-400">
         Aucun tag pour l’instant. Ajoutez-en depuis l’onglet « Tags et liens ».
@@ -154,7 +123,7 @@ function Tags({ root, notes, content, onOpen }: ViewProps) {
           ← Tags de la note
         </button>
       )}
-      <TreeMap root={center} below={below} split openId={root.key} onPick={pick} />
+      <TreeMap root={center} twigs={twigs} openId={root.key} onPick={pick} />
     </>
   );
 }

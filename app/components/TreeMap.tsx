@@ -1,65 +1,33 @@
 'use client';
-import { useId, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useWidth } from '../hooks/useWidth';
-import { BOX, isMissing, layout, type Twig } from '../lib/tree';
-import MapArrows, { COLORS } from './MapArrows';
+import { BOX, layout, type Twig } from '../lib/tree';
 
 type Props = {
   root: Twig;
-  above?: Twig[];
-  below: Twig[];
-  /** Répartir below des deux côtés si la place le permet. */
-  split?: boolean;
+  twigs: Twig[];
   /** Note ouverte, si elle figure dans l'arbre. */
   openId?: string;
   onPick: (twig: Twig) => void;
 };
 
-const NONE: Twig[] = [];
-
-/** Mindmap en arbre : en colonnes, ou de haut en bas quand la place manque. */
-export default function TreeMap({ root, above = NONE, below, split, openId, onPick }: Props) {
+/** Mindmap des tags, en arbre : en colonnes, ou de haut en bas quand la place manque. */
+export default function TreeMap({ root, twigs, openId, onPick }: Props) {
   const { frame, width } = useWidth();
-  const arrows = useId();
-  const { spots, edges, height } = useMemo(
-    () => layout(root, above, below, width, split),
-    [root, above, below, width, split]
-  );
+  const { spots, edges, height } = useMemo(() => layout(root, twigs, width), [root, twigs, width]);
   return (
     <div ref={frame} className="relative overflow-hidden" style={{ height }}>
       <svg width={width} height={height} className="absolute inset-0" aria-hidden>
-        <MapArrows id={arrows} />
-        {edges.map(({ key, path, way, dashed }) => (
-          <path
-            key={key}
-            d={path}
-            fill="none"
-            stroke={way ? COLORS[way] : '#6b7280'}
-            strokeWidth={2}
-            strokeDasharray={dashed ? '4 4' : undefined}
-            markerStart={way && way !== 'out' ? `url(#${arrows}-${way})` : undefined}
-            markerEnd={way && way !== 'in' ? `url(#${arrows}-${way})` : undefined}
-          />
+        {edges.map(({ key, path }) => (
+          <path key={key} d={path} fill="none" stroke="#6b7280" strokeWidth={2} />
         ))}
       </svg>
       {spots.map(({ twig, x, y, w }) => {
-        const style = { left: x, top: y, width: w, height: BOX, borderColor: twig.way && COLORS[twig.way] };
+        const style = { left: x, top: y, width: w, height: BOX };
         const text = <span className="line-clamp-2 [overflow-wrap:anywhere]">{twig.label}</span>;
         if (twig === root) {
           return (
             <div key="root" className="map-node bg-blue-700 border-blue-400 font-bold" style={style}>{text}</div>
-          );
-        }
-        if (isMissing(twig)) {
-          return (
-            <div
-              key={twig.key}
-              title="Aucune note ne porte ce titre"
-              className="map-node bg-gray-900 border-dashed opacity-60"
-              style={style}
-            >
-              {text}
-            </div>
           );
         }
         return (

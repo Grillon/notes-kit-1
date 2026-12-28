@@ -18,15 +18,17 @@ export type Twig = {
 
 type Open = Pick<Note, 'id' | 'content'>;
 
-/**
- * Liens d'une note sur plusieurs niveaux : au-dessus les notes qui la citent,
- * celles qui citent ces dernières… ; en dessous celles qu'elle cite, et ainsi de suite.
- * Chaque note n'apparaît qu'une fois, au plus près : les liens peuvent tourner en rond.
- */
-export function linkTree(notes: Note[], open: Open, depth: number): { above: Twig[]; below: Twig[] } {
+/** Liens de tout le coffre, dans les deux sens. Une clé « ?titre » : lien sans cible. */
+export type LinkGraph = {
+  notes: Map<string, Note>;
+  out: Map<string, Map<string, { title: string; note?: Note }>>;
+  into: Map<string, Note[]>;
+};
+
+export function linkGraph(notes: Note[]): LinkGraph {
   const find = noteFinder(notes);
-  const out = new Map<string, Map<string, { title: string; note?: Note }>>();
-  const into = new Map<string, Note[]>();
+  const out: LinkGraph['out'] = new Map();
+  const into: LinkGraph['into'] = new Map();
   for (const n of notes) {
     const cited = new Map<string, { title: string; note?: Note }>();
     for (const title of wikiLinks(n.content)) {
@@ -38,25 +40,33 @@ export function linkTree(notes: Note[], open: Open, depth: number): { above: Twi
     }
     out.set(n.id, cited);
   }
+  return { notes: new Map(notes.map((n) => [n.id, n])), out, into };
+}
 
-  const seen = new Set([open.id]);
+/**
+ * Liens d'une note sur plusieurs niveaux : au-dessus les notes qui la citent,
+ * celles qui citent ces dernières… ; en dessous celles qu'elle cite, et ainsi de suite.
+ * Chaque note n'apparaît qu'une fois, au plus près : les liens peuvent tourner en rond.
+ */
+export function linkTree({ out, into }: LinkGraph, id: string, depth: number): { above: Twig[]; below: Twig[] } {
+  const seen = new Set([id]);
   const above: Twig[] = [];
   const below: Twig[] = [];
-  let up = [{ id: open.id, into: above }];
-  let down = [{ id: open.id, into: below }];
+  let up = [{ id, list: above }];
+  let down = [{ id, list: below }];
   const add = (list: Twig[], key: string, title: string, note: Note | undefined, way: Way) => {
     seen.add(key);
     const twig: Twig = { key, label: note ? noteLabel(note) : title, note, way, children: [] };
     list.push(twig);
-    return { id: key, into: twig.children };
+    return { id: key, list: twig.children };
   };
   for (let level = 0; level < depth; level++) {
-    down = down.flatMap(({ id, into: list }) =>
+    down = down.flatMap(({ id, list }) =>
       [...(out.get(id) ?? [])]
         .filter(([key]) => !seen.has(key))
         .map(([key, { title, note }]) => add(list, key, title, note, out.get(key)?.has(id) ? 'both' : 'out'))
     );
-    up = up.flatMap(({ id, into: list }) =>
+    up = up.flatMap(({ id, list }) =>
       (into.get(id) ?? [])
         .filter((n) => !seen.has(n.id))
         .map((n) => add(list, n.id, n.title, n, out.get(id)?.has(n.id) ? 'both' : 'in'))
@@ -97,34 +107,33 @@ export const tagNotes = (notes: Note[], tag: string): Twig[] => tagged(notes, ta
 
 /** x, y : coin haut gauche du cadre. */
 export type Spot = { twig: Twig; x: number; y: number; w: number };
-export type Edge = { key: string; path: string; way?: Way; dashed: boolean };
+export type Edge = { key: string; path: string };
 export type Layout = { spots: Spot[]; edges: Edge[]; height: number };
 
 export const BOX = 40;
-const GAP = 8;
-const COLUMN = 32; // entre deux colonnes, place des flèches
-const INDENT = 22;
+export const GAP = 8;
+export const COLUMN = 32; // entre deux colonnes, place des flèches
+export const INDENT = 22;
 
 const depthOf = (twigs: Twig[]): number =>
   twigs.length ? 1 + Math.max(...twigs.map((t) => depthOf(t.children))) : 0;
 
 /**
- * Place l'arbre dans la largeur donnée : en colonnes, above à gauche et below à
- * droite, ou de haut en bas si les cadres deviennent trop étroits.
- * split : below peut se partager entre les deux côtés.
+ * Place l'arbre dans la largeur donnée : en colonnes, des deux côtés si la place le
+ * permet, ou de haut en bas si les cadres deviennent trop étroits.
  */
-export function layout(root: Twig, above: Twig[], below: Twig[], width: number, split = false): Layout {
-  const half = Math.ceil(below.length / 2);
-  const tries = split && below.length > 1 ? [[below.slice(0, half), below.slice(half)], [above, below]] : [[above, below]];
+export function layout(root: Twig, twigs: Twig[], width: number): Layout {
+  const half = Math.ceil(twigs.length / 2);
+  const tries = twigs.length > 1 ? [[twigs.slice(0, half), twigs.slice(half)], [[], twigs]] : [[[], twigs]];
   for (const [left, right] of tries) {
     const columns = depthOf(left) + 1 + depthOf(right);
     const w = Math.min(180, (width - (columns - 1) * COLUMN) / columns);
     if (w >= 115) return inColumns(root, left, right, width, w);
   }
-  return inRows(root, above, below, width);
+  return inRows(root, twigs, width);
 }
 
-function inColumns(root: Twig, left: Twig[], right: Twig[], width: number, w: number): Layout {
+export function inColumns(root: Twig, left: Twig[], right: Twig[], width: number, w: number): Layout {
   const spots: Spot[] = [];
   const edges: ((top: number) => Edge)[] = [];
   const total = (depthOf(left) + 1 + depthOf(right)) * (w + COLUMN) - COLUMN;
@@ -162,8 +171,6 @@ function inColumns(root: Twig, left: Twig[], right: Twig[], width: number, w: nu
       edges.push((top) => ({
         key: to.key,
         path: `M${x1} ${y1 - top}C${mid} ${y1 - top} ${mid} ${y2 - top} ${x2} ${y2 - top}`,
-        way: to.way,
-        dashed: isMissing(to),
       }));
     }
   };
@@ -179,22 +186,14 @@ function inColumns(root: Twig, left: Twig[], right: Twig[], width: number, w: nu
   };
 }
 
-/** Lignes décalées : au-dessus de la note ce qui la cite, en dessous ce qu'elle cite. */
-function inRows(root: Twig, above: Twig[], below: Twig[], width: number): Layout {
+/** Lignes décalées, chaque élément sous celui qui le porte. */
+function inRows(root: Twig, twigs: Twig[], width: number): Layout {
   type Row = { twig: Twig; level: number; parent?: Twig };
-  const upward = (twig: Twig, level: number, parent: Twig): Row[] => [
-    ...twig.children.flatMap((c) => upward(c, level + 1, twig)),
-    { twig, level, parent },
-  ];
   const downward = (twig: Twig, level: number, parent: Twig): Row[] => [
     { twig, level, parent },
     ...twig.children.flatMap((c) => downward(c, level + 1, twig)),
   ];
-  const rows: Row[] = [
-    ...above.flatMap((t) => upward(t, 1, root)),
-    { twig: root, level: 0 },
-    ...below.flatMap((t) => downward(t, 1, root)),
-  ];
+  const rows: Row[] = [{ twig: root, level: 0 }, ...twigs.flatMap((t) => downward(t, 1, root))];
   const spots = rows.map(({ twig, level }, i) => ({
     twig, x: level * INDENT, y: i * (BOX + GAP), w: Math.min(420, width) - level * INDENT,
   }));
@@ -202,11 +201,7 @@ function inRows(root: Twig, above: Twig[], below: Twig[], width: number): Layout
   const edges = rows.flatMap(({ twig, parent }) => {
     if (!parent) return [];
     const [from, to] = [at.get(parent)!, at.get(twig)!];
-    const y = from.y < to.y ? from.y + BOX : from.y;
-    return { key: twig.key, path: `M${from.x + INDENT / 2} ${y}V${to.y + BOX / 2}H${to.x}`, way: twig.way, dashed: isMissing(twig) };
+    return { key: twig.key, path: `M${from.x + INDENT / 2} ${from.y + BOX}V${to.y + BOX / 2}H${to.x}` };
   });
   return { spots, edges, height: rows.length * (BOX + GAP) - GAP };
 }
-
-/** Lien vers une note qui n'existe pas. */
-export const isMissing = (t: Twig) => !!t.way && !t.note;

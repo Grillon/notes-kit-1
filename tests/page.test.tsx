@@ -529,7 +529,11 @@ describe('retour et mindmap', () => {
     expect(map().queryByTitle('Annexe')).toBeNull();
     fireEvent.click(map().getByTitle('Détail'));
     await screen.findByDisplayValue('Détail');
-    expect(map().getByTitle('Annexe')).toBeTruthy();
+    expect(map().getByTitle('Annexe').dataset.far).toBeUndefined();
+    expect(map().getByTitle('Projet').dataset.far).toBeUndefined();
+    expect(map().getByTitle('Vision').dataset.far).toBe('true'); // gardée en transparence
+    fireEvent.click(map().getByText('↺ Repartir de cette note'));
+    expect(map().queryByTitle('Vision')).toBeNull();
     first.unmount();
     render(<Page />);
     await screen.findByDisplayValue('Projet');
