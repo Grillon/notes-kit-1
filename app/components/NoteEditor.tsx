@@ -55,14 +55,53 @@ type Props = {
 /** Vue sur grand écran. Sur mobile, ce sont les onglets Édition / Aperçu. */
 type View = 'edit' | 'both' | 'preview';
 const NEXT_VIEW = { edit: 'both', both: 'preview', preview: 'edit' } as const;
-const VIEW_LABEL = { edit: 'édition', both: 'les deux', preview: 'aperçu' };
+const VIEW_LABEL = { edit: 'gauche', both: 'les deux', preview: 'droite' };
 
-/** Contenu de l'aperçu : le texte, son plan, ou ses liens avec les autres notes. */
+/** Contenu d'un volet : le texte, son plan, ou ses liens avec les autres notes. */
 const PANES = [
   ['text', '📄 Texte'],
   ['index', '📑 Index'],
   ['map', '🧠 Mindmap'],
 ] as const;
+type Pane = (typeof PANES)[number][0];
+/** À gauche, l'éditeur en plus. Sur mobile, l'onglet Édition reste l'éditeur. */
+const LEFT_PANES = [['edit', '✍️ Éditer'], ...PANES] as const;
+type LeftPane = 'edit' | Pane;
+
+/** Volets choisis, gardés d'une visite à l'autre : « index:map ». */
+const PANES_KEY = process.env.APP_DEV ? 'portable-notes-dev-panes' : 'portable-notes-panes';
+const savedPanes = (): { left: LeftPane; right: Pane } => {
+  let value: string[] = [];
+  try {
+    value = localStorage.getItem(PANES_KEY)?.split(':') ?? [];
+  } catch {}
+  return {
+    left: LEFT_PANES.find(([id]) => id === value[0])?.[0] ?? 'edit',
+    right: PANES.find(([id]) => id === value[1])?.[0] ?? 'text',
+  };
+};
+
+function PaneTabs<T extends string>({ panes, value, onChange, className }: {
+  panes: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (pane: T) => void;
+  className: string;
+}) {
+  return (
+    <div className={`flex-wrap gap-1 mb-2 text-sm ${className}`}>
+      {panes.map(([id, label]) => (
+        <button
+          key={id}
+          onClick={() => onChange(id)}
+          aria-pressed={value === id}
+          className={`px-2 py-1 rounded ${value === id ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function NoteEditor({
   active,
@@ -92,7 +131,17 @@ export default function NoteEditor({
   const [allFiles, setAllFiles] = useState<FileData[]>([]);
   const [allImages, setAllImages] = useState<ImageData[]>([]);
   const [view, setView] = useState<View>('both');
-  const [pane, setPane] = useState<(typeof PANES)[number][0]>('text');
+  const [panes, setPanes] = useState(savedPanes);
+  const choosePanes = (next: typeof panes) => {
+    setPanes(next);
+    try {
+      localStorage.setItem(PANES_KEY, `${next.left}:${next.right}`);
+    } catch {} // choix non retenu : sans gravité
+  };
+  // Une note vide s'ouvre sur l'éditeur, quel que soit le volet choisi à gauche.
+  const [opened, setOpened] = useState<{ id?: string; empty: boolean }>({ empty: false });
+  if (opened.id !== active?.id) setOpened({ id: active?.id, empty: !active?.content });
+  const left = opened.empty ? 'edit' : panes.left;
   const [mobileTab, setMobileTab] = useState<'edit' | 'preview'>('edit');
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -228,6 +277,52 @@ export default function NoteEditor({
   if (!draft) return <div className="text-gray-500">Aucune note sélectionnée</div>;
   const shown = { ...draft, stage: card?.stage, plan: goal?.plan };
 
+  const renderPane = (pane: Pane, side: 'left' | 'right') => {
+    if (pane === 'index') {
+      return (
+        <div className="map-frame">
+          <NoteIndex note={shown} notes={notes} onOpen={onOpen} />
+        </div>
+      );
+    }
+    if (pane === 'map') return <MindMap key={side} side={side} note={shown} notes={notes} onOpen={onOpen} />;
+    return (
+      <div className="markdown-preview overflow-auto" onClick={handlePreviewClick} onChange={handleStep}>
+      <ReactMarkdown
+        remarkPlugins={[
+          remarkGfm,
+          remarkAttributes,
+          [remarkDownloads, { images: allImages, files: allFiles }],
+        ]}
+        rehypePlugins={[rehypeHighlight, [rehypeSteps, { lines: steps }]]}
+        urlTransform={(src, key) => {
+          const s = src.trim();
+          if (!s) return null;
+          if (s.startsWith('image:')) {
+            const urls = key === 'src' ? imageURLs : imageDownloads;
+            return urls.get(Number(s.slice(6))) ?? null;
+          }
+          if (s.startsWith('file:')) return fileDownloads.get(Number(s.slice(5))) ?? null;
+          return s;
+        }}
+      >
+        {renderMarkdown(draft.content)}
+      </ReactMarkdown>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {extractTags(draft.content).map((tag) => (
+          <button
+            key={tag}
+            onClick={() => setSearch('#' + tag)}
+            className="px-2 py-1 text-sm bg-gray-800 rounded hover:bg-gray-700 text-blue-400 border border-gray-700"
+          >
+            #{tag}
+          </button>
+        ))}
+      </div>
+      </div>
+    );
+  };
+
   return (
     <>
       {/* === Titre === */}
@@ -294,7 +389,7 @@ export default function NoteEditor({
         <div className="ml-auto space-x-2">
           <button
             onClick={() => setView(NEXT_VIEW[view])}
-            title="Changer de vue : édition, les deux, aperçu"
+            title="Changer de vue : gauche, les deux, droite"
             className="hidden md:inline-block px-3 py-1 text-sm bg-gray-800 rounded hover:bg-gray-700"
           >
             View : {VIEW_LABEL[view]}
@@ -310,8 +405,8 @@ export default function NoteEditor({
 
       {/* === Zone d’édition / preview === */}
       <div className="flex flex-col md:flex-row gap-4 mt-4">
-        {/* Édition */}
-        <div className={`flex-1 ${view === 'preview' ? 'md:hidden' : ''}`}>
+        {/* Volet gauche */}
+        <section aria-label="Volet gauche" className={`flex-1 min-w-0 ${view === 'preview' ? 'md:hidden' : ''}`}>
           <div className="flex md:hidden justify-around mb-2 border-b border-gray-700">
             <button
               onClick={() => setMobileTab('edit')}
@@ -335,7 +430,22 @@ export default function NoteEditor({
             </button>
           </div>
 
-          <div className={`${mobileTab === 'edit' ? 'block' : 'hidden'} md:block`}>
+          <PaneTabs
+            panes={LEFT_PANES}
+            value={left}
+            onChange={(pane) => {
+              setOpened({ ...opened, empty: false });
+              choosePanes({ ...panes, left: pane });
+            }}
+            className="hidden md:flex"
+          />
+          {left !== 'edit' && (
+            <div className="hidden md:block p-3 bg-gray-800 rounded border border-gray-700">
+              {renderPane(left, 'left')}
+            </div>
+          )}
+          {/* Masqué plutôt que retiré : la barre d'outils y écrit toujours. */}
+          <div className={`${mobileTab === 'edit' ? 'block' : 'hidden'} ${left === 'edit' ? 'md:block' : 'md:hidden'}`}>
             <textarea
               ref={textAreaRef}
               value={draft.content}
@@ -359,68 +469,23 @@ export default function NoteEditor({
               </div>
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Preview */}
-        <div
+        {/* Volet droit */}
+        <section
+          aria-label="Volet droit"
           className={`${
             mobileTab === 'preview' ? 'block' : 'hidden'
           } ${view === 'edit' ? 'md:hidden' : 'md:block'} flex-1 min-w-0 p-3 bg-gray-800 rounded border border-gray-700`}
         >
-          <div className="flex justify-end gap-1 mb-2 text-sm">
-            {PANES.map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setPane(id)}
-                aria-pressed={pane === id}
-                className={`px-2 py-1 rounded ${pane === id ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {pane === 'index' ? (
-            <div className="map-frame">
-              <NoteIndex note={shown} notes={notes} onOpen={onOpen} />
-            </div>
-          ) : pane === 'map' ? (
-            <MindMap note={shown} notes={notes} onOpen={onOpen} />
-          ) : (
-            <div className="markdown-preview overflow-auto" onClick={handlePreviewClick} onChange={handleStep}>
-            <ReactMarkdown
-              remarkPlugins={[
-                remarkGfm,
-                remarkAttributes,
-                [remarkDownloads, { images: allImages, files: allFiles }],
-              ]}
-              rehypePlugins={[rehypeHighlight, [rehypeSteps, { lines: steps }]]}
-              urlTransform={(src, key) => {
-                const s = src.trim();
-                if (!s) return null;
-                if (s.startsWith('image:')) {
-                  const urls = key === 'src' ? imageURLs : imageDownloads;
-                  return urls.get(Number(s.slice(6))) ?? null;
-                }
-                if (s.startsWith('file:')) return fileDownloads.get(Number(s.slice(5))) ?? null;
-                return s;
-              }}
-            >
-              {renderMarkdown(draft.content)}
-            </ReactMarkdown>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {extractTags(draft.content).map((tag) => (
-                <button
-                  key={tag}
-                  onClick={() => setSearch('#' + tag)}
-                  className="px-2 py-1 text-sm bg-gray-800 rounded hover:bg-gray-700 text-blue-400 border border-gray-700"
-                >
-                  #{tag}
-                </button>
-              ))}
-            </div>
-            </div>
-          )}
-        </div>
+          <PaneTabs
+            panes={PANES}
+            value={panes.right}
+            onChange={(right) => choosePanes({ ...panes, right })}
+            className="flex justify-end"
+          />
+          {renderPane(panes.right, 'right')}
+        </section>
       </div>
     </>
   );

@@ -45,6 +45,16 @@ export function findNote(notes: Note[], slug: string): Note | undefined {
   return find(slug) ?? find(slug.replace(PREFIX, ''));
 }
 
+/** Comme findNote, pour chercher beaucoup de liens dans la même liste. */
+export function noteFinder(notes: Note[]): (slug: string) => Note | undefined {
+  const bySlug = new Map<string, Note>();
+  for (const n of notes) {
+    const slug = noteSlug(n.title);
+    if (!bySlug.has(slug)) bySlug.set(slug, n);
+  }
+  return (slug) => bySlug.get(slug) ?? bySlug.get(slug.replace(PREFIX, ''));
+}
+
 /** Pour chaque ligne : appartient-elle à un bloc de code ? */
 export function codeRows(rows: string[]): boolean[] {
   let fence = '';
