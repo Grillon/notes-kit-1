@@ -30,6 +30,7 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 | 🔗 Liens entre notes | `[[Titre]]` ouvre la note et suit ses renommages ; le bouton ←, le Retour du navigateur ou le geste du téléphone ramène à la précédente |
 | 📑 Index | Titres, listes et liens d’une note en branches |
 | 🧠 Mindmap | Trois vues d’une note : ses liens directs, un à trois niveaux de liens, ou ses tags et les notes qui les partagent |
+| ◫ Deux volets | Sur grand écran, chaque côté affiche au choix le texte, l’index ou une mindmap ; l’éditeur est à gauche |
 | 📋 Kanban | À faire, En cours, En attente, Fait. Une carte est une note avec une étape et une priorité ; cocher une prochaine étape la date et la range dans les étapes effectuées |
 | 🎯 Planning annuel | Quatre trimestres au-dessus du kanban. Un objectif est une note ; s’il est aussi une carte, il prend la couleur de son étape |
 | 🗂️ Rangement | Dossiers, notes épinglées, tri, tags, recherche |
@@ -137,7 +138,7 @@ Tout le chiffrement et le déchiffrement s’effectuent dans ton navigateur.
 | **v1.4** | Confiance : protection des données, date du dernier export, liens suivis, fusion des conflits | ✅ terminé |
 | **v1.5** | Bouton « Ajouter au kanban » dans la note | ✅ terminé |
 | **v1.6** | Planning annuel relié au kanban | ✅ terminé |
-| **v1.7** | Mindmap par niveaux et par tags | ✅ en cours |
+| **v1.7** | Mindmap par niveaux et par tags, contenu au choix dans chaque volet | ✅ en cours |
 | **v2.0** | Version **locale WebAssembly** (moteur et base embarqués, sans JS)      | 💡 objectif à moyen terme |
 | **v3.0** | Synchronisation optionnelle entre vaults (pair-à-pair, chiffrée)        | 🚀 vision finale          |
 

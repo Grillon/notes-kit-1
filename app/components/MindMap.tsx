@@ -12,6 +12,8 @@ type Props = {
   note: Note;
   notes: Note[];
   onOpen: (n: Note) => void;
+  /** Volet affiché : chacun retient son choix. */
+  side: 'left' | 'right';
 };
 
 const KINDS = [
@@ -25,10 +27,11 @@ const WAYS = { in: 'Notes qui citent', out: 'Notes citées', both: 'Se citent mu
 
 /** Dernier choix, gardé d'une visite à l'autre : « levels:2 ». */
 const KEY = process.env.APP_DEV ? 'portable-notes-dev-mindmap' : 'portable-notes-mindmap';
-const saved = (): { kind: Kind; depth: number } => {
+const keyOf = (side: Props['side']) => (side === 'left' ? `${KEY}-left` : KEY);
+const saved = (side: Props['side']): { kind: Kind; depth: number } => {
   let value: string[] = [];
   try {
-    value = localStorage.getItem(KEY)?.split(':') ?? [];
+    value = localStorage.getItem(keyOf(side))?.split(':') ?? [];
   } catch {}
   return {
     kind: KINDS.find(([id]) => id === value[0])?.[0] ?? 'links',
@@ -38,12 +41,12 @@ const saved = (): { kind: Kind; depth: number } => {
 const chip = (on: boolean) => `px-2 py-1 rounded ${on ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`;
 
 /** Notes liées, par liens directs, par niveaux de liens ou par tags. */
-export default function MindMap({ note, notes, onOpen }: Props) {
-  const [{ kind, depth }, setChoice] = useState(saved);
+export default function MindMap({ note, notes, onOpen, side }: Props) {
+  const [{ kind, depth }, setChoice] = useState(() => saved(side));
   const choose = (choice: { kind: Kind; depth: number }) => {
     setChoice(choice);
     try {
-      localStorage.setItem(KEY, `${choice.kind}:${choice.depth}`);
+      localStorage.setItem(keyOf(side), `${choice.kind}:${choice.depth}`);
     } catch {} // choix non retenu : sans gravité
   };
   // La saisie en cours compte, avant même d'être enregistrée.

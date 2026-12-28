@@ -1,5 +1,5 @@
 'use client';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import type { Note } from '../types';
 import { noteLabel } from '../lib/kanban';
 import { around, neighbours } from '../lib/outline';
@@ -19,6 +19,7 @@ const HEIGHT = 48; // d'une note
 /** Liens d'une seule note : celles qu'elle cite et celles qui la citent. */
 export default function LinkMap({ note, notes, onOpen }: Props) {
   const { frame, width } = useWidth();
+  const arrows = useId();
   const linked = useMemo(() => neighbours(notes, note), [notes, note]);
   // Trois notes de front tiennent toujours, même sur téléphone.
   const box = { w: Math.min(150, (width - 32) / 3), h: HEIGHT };
@@ -36,7 +37,7 @@ export default function LinkMap({ note, notes, onOpen }: Props) {
     <div>
       <div ref={frame} className="relative overflow-hidden" style={{ height }}>
         <svg width={width} height={height} className="absolute inset-0" aria-hidden>
-          <MapArrows />
+          <MapArrows id={arrows} />
           {spots.map(({ x, y }, i) => {
             const { way, note: target } = linked[i];
             // Part du sommet du cadre à celui de l'autre, sans passer dessous.
@@ -52,8 +53,8 @@ export default function LinkMap({ note, notes, onOpen }: Props) {
                 stroke={COLORS[way]}
                 strokeWidth={2}
                 strokeDasharray={target ? undefined : '4 4'}
-                markerStart={way === 'out' ? undefined : `url(#arrow-${way})`}
-                markerEnd={way === 'in' ? undefined : `url(#arrow-${way})`}
+                markerStart={way === 'out' ? undefined : `url(#${arrows}-${way})`}
+                markerEnd={way === 'in' ? undefined : `url(#${arrows}-${way})`}
               />
             );
           })}

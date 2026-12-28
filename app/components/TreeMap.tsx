@@ -1,5 +1,5 @@
 'use client';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { useWidth } from '../hooks/useWidth';
 import { BOX, isMissing, layout, type Twig } from '../lib/tree';
 import MapArrows, { COLORS } from './MapArrows';
@@ -20,6 +20,7 @@ const NONE: Twig[] = [];
 /** Mindmap en arbre : en colonnes, ou de haut en bas quand la place manque. */
 export default function TreeMap({ root, above = NONE, below, split, openId, onPick }: Props) {
   const { frame, width } = useWidth();
+  const arrows = useId();
   const { spots, edges, height } = useMemo(
     () => layout(root, above, below, width, split),
     [root, above, below, width, split]
@@ -27,7 +28,7 @@ export default function TreeMap({ root, above = NONE, below, split, openId, onPi
   return (
     <div ref={frame} className="relative overflow-hidden" style={{ height }}>
       <svg width={width} height={height} className="absolute inset-0" aria-hidden>
-        <MapArrows />
+        <MapArrows id={arrows} />
         {edges.map(({ key, path, way, dashed }) => (
           <path
             key={key}
@@ -36,8 +37,8 @@ export default function TreeMap({ root, above = NONE, below, split, openId, onPi
             stroke={way ? COLORS[way] : '#6b7280'}
             strokeWidth={2}
             strokeDasharray={dashed ? '4 4' : undefined}
-            markerStart={way && way !== 'out' ? `url(#arrow-${way})` : undefined}
-            markerEnd={way && way !== 'in' ? `url(#arrow-${way})` : undefined}
+            markerStart={way && way !== 'out' ? `url(#${arrows}-${way})` : undefined}
+            markerEnd={way && way !== 'in' ? `url(#${arrows}-${way})` : undefined}
           />
         ))}
       </svg>

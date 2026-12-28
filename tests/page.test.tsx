@@ -35,6 +35,7 @@ vi.mock('../app/lib/storage', () => ({
 }));
 
 beforeEach(() => {
+  localStorage.clear(); // volets et vues retenus
   window.history.replaceState(null, '');
   vi.mocked(storage.remove).mockReset();
   vi.mocked(storage.import).mockReset();
@@ -141,8 +142,8 @@ describe('Page', () => {
       return [button.textContent, !editHidden, !preview.classList.contains('md:hidden')];
     });
     expect(seen).toEqual([
-      ['View : aperçu', false, true],
-      ['View : édition', true, false],
+      ['View : droite', false, true],
+      ['View : gauche', true, false],
       ['View : les deux', true, true],
     ]);
   });
@@ -489,7 +490,7 @@ describe('retour et mindmap', () => {
   it("l'index montre le plan de la note et ouvre les notes liées", async () => {
     render(<Page />);
     await screen.findByDisplayValue('Courses');
-    fireEvent.click(screen.getByText('📑 Index'));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('📑 Index'));
     const map = () => within(screen.getByRole('group', { name: 'Index de la note' }));
     for (const label of ['Courses', 'Marché', 'pommes', 'Citée par']) {
       expect(map().getByText(label)).toBeTruthy();
@@ -503,7 +504,7 @@ describe('retour et mindmap', () => {
   it('la mindmap relie la note à ses voisines et se recentre au clic', async () => {
     render(<Page />);
     await screen.findByDisplayValue('Courses');
-    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
     const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
     expect(map().queryByText('Marché')).toBeNull();
     expect(map().getByText('Absente').closest('button')).toBeNull();
@@ -520,7 +521,7 @@ describe('retour et mindmap', () => {
     ]);
     const first = render(<Page />);
     await screen.findByDisplayValue('Projet');
-    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
     const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
     fireEvent.click(map().getByText('Niveaux'));
     for (const t of ['Vision', 'Détail', 'Annexe']) expect(map().getByTitle(t)).toBeTruthy();
@@ -532,10 +533,47 @@ describe('retour et mindmap', () => {
     first.unmount();
     render(<Page />);
     await screen.findByDisplayValue('Projet');
-    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
     expect(map().getByText('Niveaux').getAttribute('aria-pressed')).toBe('true');
     expect(map().getByText('1').getAttribute('aria-pressed')).toBe('true');
     localStorage.clear();
+  });
+
+  it('chaque volet a son contenu, retenu au retour', async () => {
+    const first = render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    const side = (name: string) => within(screen.getByRole('region', { name: `Volet ${name}` }));
+    fireEvent.click(side('gauche').getByText('📑 Index'));
+    fireEvent.click(side('droit').getByText('🧠 Mindmap'));
+    expect(side('gauche').getByRole('group', { name: 'Index de la note' })).toBeTruthy();
+    fireEvent.click(side('gauche').getByText('🧠 Mindmap'));
+    fireEvent.click(side('gauche').getByText('Tags'));
+    expect(side('droit').getByText('Liens').getAttribute('aria-pressed')).toBe('true');
+    // la barre d'outils écrit toujours dans la note, éditeur masqué
+    fireEvent.click(screen.getByText('H1'));
+    await waitFor(() => expect(document.querySelector('textarea')!.value).toMatch(/^# /m));
+    first.unmount();
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    expect(side('gauche').getByText('Tags').getAttribute('aria-pressed')).toBe('true');
+    expect(side('droit').getByText('🧠 Mindmap').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it("une note vide s'ouvre sur l'éditeur, puis le volet choisi revient", async () => {
+    vi.mocked(storage.list).mockResolvedValue([note('a', 'Pleine', 'texte'), note('b', 'Vide', '')]);
+    render(<Page />);
+    await screen.findByDisplayValue('Pleine');
+    const pressed = (label: string) =>
+      within(screen.getByRole('region', { name: 'Volet gauche' })).getByText(label).getAttribute('aria-pressed');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet gauche' })).getByText('📑 Index'));
+    fireEvent.click(screen.getByText('Vide'));
+    await screen.findByDisplayValue('Vide');
+    expect(pressed('✍️ Éditer')).toBe('true');
+    fireEvent.change(document.querySelector('textarea')!, { target: { value: 'je tape' } });
+    expect(pressed('✍️ Éditer')).toBe('true');
+    fireEvent.click(screen.getByText('Pleine'));
+    await screen.findByDisplayValue('Pleine');
+    expect(pressed('📑 Index')).toBe('true');
   });
 
   it('la mindmap des tags met un tag au centre, et suit la saisie en cours', async () => {
@@ -543,7 +581,7 @@ describe('retour et mindmap', () => {
     vi.mocked(storage.list).mockResolvedValue([note('a', 'Courses', ''), note('b', 'Marché', '#cuisine'), note('c', 'Autre', '')]);
     render(<Page />);
     await screen.findByDisplayValue('Courses');
-    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
     const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
     fireEvent.click(map().getByText('Tags'));
     expect(map().getByText(/Aucun tag/)).toBeTruthy();
