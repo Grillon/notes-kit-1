@@ -117,6 +117,13 @@ describe('levelMap', () => {
     }
   });
 
+  it('part du bord gauche, sans place vide réservée', () => {
+    for (const start of ['Vision', 'Projet', 'Photo']) {
+      expect(Math.min(...map([start], 2).spots.map((s) => s.x))).toBe(0);
+    }
+    expect(map(['Vision'], 2).spots.find((s) => s.open)!.x).toBe(0); // rien ne la cite
+  });
+
   it('de haut en bas, les notes gardent leur ordre', () => {
     const order = (m: ReturnType<typeof map>) => [...m.spots].sort((a, b) => a.y - b.y).map((s) => s.key);
     const before = order(map(['Objectif'], 1, 300));

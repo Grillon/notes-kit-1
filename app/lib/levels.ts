@@ -119,8 +119,8 @@ export function levelMap(graph: LinkGraph, trail: string[], open: string, depth:
     const w = Math.min(180, Math.max(130, (width - 4 * COLUMN) / 5));
     const top = Math.min(...all.map((n) => n.y));
     const left = Math.min(...all.map((n) => n.col));
-    // Départ au milieu : ajouter des colonnes à droite ne décale rien.
-    const x0 = Math.max((width - w) / 2, -left * (w + COLUMN));
+    // La première colonne au bord gauche : la place libre est à droite, où la carte grandit.
+    const x0 = -left * (w + COLUMN);
     for (const n of all) at.set(n, { x: x0 + n.col * (w + COLUMN), y: n.y - top, w });
   } else {
     let row = 0;
