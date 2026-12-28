@@ -513,6 +513,50 @@ describe('retour et mindmap', () => {
     expect(map().queryByText('Absente')).toBeNull();
   });
 
+  it('la mindmap montre plusieurs niveaux, et retient ce choix', async () => {
+    localStorage.clear();
+    vi.mocked(storage.list).mockResolvedValue([
+      note('a', 'Projet', '[[Détail]]'), note('b', 'Détail', '[[Annexe]]'), note('c', 'Annexe', ''), note('d', 'Vision', '[[Projet]]'),
+    ]);
+    const first = render(<Page />);
+    await screen.findByDisplayValue('Projet');
+    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
+    fireEvent.click(map().getByText('Niveaux'));
+    for (const t of ['Vision', 'Détail', 'Annexe']) expect(map().getByTitle(t)).toBeTruthy();
+    fireEvent.click(map().getByText('1'));
+    expect(map().queryByTitle('Annexe')).toBeNull();
+    fireEvent.click(map().getByTitle('Détail'));
+    await screen.findByDisplayValue('Détail');
+    expect(map().getByTitle('Annexe')).toBeTruthy();
+    first.unmount();
+    render(<Page />);
+    await screen.findByDisplayValue('Projet');
+    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    expect(map().getByText('Niveaux').getAttribute('aria-pressed')).toBe('true');
+    expect(map().getByText('1').getAttribute('aria-pressed')).toBe('true');
+    localStorage.clear();
+  });
+
+  it('la mindmap des tags met un tag au centre, et suit la saisie en cours', async () => {
+    localStorage.clear();
+    vi.mocked(storage.list).mockResolvedValue([note('a', 'Courses', ''), note('b', 'Marché', '#cuisine'), note('c', 'Autre', '')]);
+    render(<Page />);
+    await screen.findByDisplayValue('Courses');
+    fireEvent.click(screen.getByText('🧠 Mindmap'));
+    const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
+    fireEvent.click(map().getByText('Tags'));
+    expect(map().getByText(/Aucun tag/)).toBeTruthy();
+    fireEvent.change(document.querySelector('textarea')!, { target: { value: '#cuisine' } });
+    fireEvent.click(map().getByTitle('Toutes les notes #cuisine'));
+    expect(map().getByTitle('Courses')).toBeTruthy();
+    expect(map().queryByTitle('Autre')).toBeNull();
+    fireEvent.click(map().getByTitle('Marché'));
+    await screen.findByDisplayValue('Marché');
+    expect(map().queryByText('← Tags de la note')).toBeNull();
+    localStorage.clear();
+  });
+
   it('Entrée poursuit la liste, Maj+Entrée non', async () => {
     render(<Page />);
     await screen.findByDisplayValue('Courses');

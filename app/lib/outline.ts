@@ -65,8 +65,11 @@ export const citedBy = (notes: Note[], id: string): Note[] =>
     (n) => n.id !== id && wikiLinks(n.content).some((l) => findNote(notes, noteSlug(l))?.id === id)
   );
 
-/** Note reliée à une autre : citée (out), citante (in) ou les deux. note absente : lien sans cible. */
-export type Neighbour = { title: string; note?: Note; way: 'out' | 'in' | 'both' };
+/** Citée (out), citante (in) ou les deux. */
+export type Way = 'out' | 'in' | 'both';
+
+/** Note reliée à une autre. note absente : lien sans cible. */
+export type Neighbour = { title: string; note?: Note; way: Way };
 
 /** Notes reliées directement à celle-ci, dans les deux sens. */
 export function neighbours(notes: Note[], note: Note): Neighbour[] {
