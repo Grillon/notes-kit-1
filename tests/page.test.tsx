@@ -610,19 +610,21 @@ describe('retour et mindmap', () => {
     fireEvent.click(map().getByText('Résonances'));
     expect(map().queryByRole('listitem', { name: 'Client Dupont' })).toBeNull(); // rien sans demande
     fireEvent.click(map().getByText(/Chercher des résonances/));
+    await map().findByRole('listitem', { name: 'Client Dupont' });
     const item = (name: string) => within(map().getByRole('listitem', { name }));
     expect(item('Client Dupont').getByText('Son titre est écrit dans cette note')).toBeTruthy();
-    expect(item('Hébergement').getByText('Mots communs : domaine, serveur')).toBeTruthy();
+    expect(item('Hébergement').getByText(/^Mots communs : (domaine, serveur|serveur, domaine)$/)).toBeTruthy();
     expect(map().queryByRole('listitem', { name: 'Recette' })).toBeNull();
     expect(map().queryByRole('listitem', { name: 'Blog' })).toBeNull(); // tag commun : déjà exprimé
+    expect(map().getByText('Notes écartées : 1 avec un tag commun.')).toBeTruthy();
     fireEvent.click(item('Client Dupont').getByText('🔗 Relier'));
     expect(document.querySelector('textarea')!.value).toBe('voir le client Dupont, serveur, domaine #web\n\n[[Client Dupont]]');
     expect(item('Client Dupont').getByText(/Reliée/)).toBeTruthy();
     fireEvent.click(item('Hébergement').getByText('Ignorer'));
     fireEvent.click(map().getByText(/Chercher à nouveau/));
-    expect(map().getByText(/Rien d’assez net/)).toBeTruthy();
+    expect(await map().findByText(/Aucun mot parlant/)).toBeTruthy();
     fireEvent.click(map().getByText('Revoir la proposition ignorée'));
-    expect(item('Hébergement')).toBeTruthy();
+    expect(await map().findByRole('listitem', { name: 'Hébergement' })).toBeTruthy();
   });
 
   it('Entrée poursuit la liste, Maj+Entrée non', async () => {

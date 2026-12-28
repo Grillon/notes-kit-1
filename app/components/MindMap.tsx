@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import type { Note } from '../types';
 import { noteLabel } from '../lib/kanban';
 import { tagNotes, tagTree, type Twig } from '../lib/tree';
-import type { Resonance } from '../lib/resonance';
+import type { Resonances as Found } from '../lib/resonance';
 import LevelMap from './LevelMap';
 import LinkMap from './LinkMap';
 import Resonances from './Resonances';
@@ -54,7 +54,7 @@ export default function MindMap({ note, notes, onOpen, side, onLink }: Props) {
     } catch {} // choix non retenu : sans gravité
   };
   // Résonances demandées, par note : retrouvées en revenant d'une proposition.
-  const [found, setFound] = useState<Record<string, Resonance[]>>({});
+  const [found, setFound] = useState<Record<string, Found>>({});
   // La saisie en cours compte, avant même d'être enregistrée.
   const { id, title, content } = note;
   const current = useMemo(
@@ -100,7 +100,7 @@ export default function MindMap({ note, notes, onOpen, side, onLink }: Props) {
           notes={current}
           content={content}
           found={found[id]}
-          setFound={(list) => setFound({ ...found, [id]: list })}
+          setFound={(result) => setFound((all) => ({ ...all, [id]: result }))}
           onOpen={onOpen}
           onLink={onLink}
         />

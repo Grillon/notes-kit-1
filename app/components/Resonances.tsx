@@ -3,7 +3,8 @@ import { useState } from 'react';
 import type { Note } from '../types';
 import { noteLabel } from '../lib/kanban';
 import { noteSlug, wikiLinks } from '../lib/markdown-utils';
-import { pairOf, readIgnored, resonances, writeIgnored, type Resonance } from '../lib/resonance';
+import { pairOf, readIgnored, writeIgnored } from '../lib/ignored';
+import type { Resonances as Found } from '../lib/resonance';
 
 type Props = {
   id: string;
@@ -12,8 +13,8 @@ type Props = {
   notes: Note[];
   content: string;
   /** Dernier résultat pour cette note ; absent tant qu'on n'a rien demandé. */
-  found?: Resonance[];
-  setFound: (list: Resonance[]) => void;
+  found?: Found;
+  setFound: (result: Found) => void;
   onOpen: (n: Note) => void;
   /** Ajoute un lien vers ce titre dans la note ouverte. */
   onLink: (title: string) => void;
@@ -24,12 +25,23 @@ const small = 'px-2 py-1 rounded bg-gray-700 hover:bg-gray-600';
 /** Liens que la note pourrait avoir. Calculés à la demande, jamais ajoutés d'office. */
 export default function Resonances({ id, label, notes, content, found, setFound, onOpen, onLink }: Props) {
   const [ignored, setIgnored] = useState(readIgnored);
-  const search = (pairs: string[]) => setFound(resonances(notes, id, new Set(pairs)));
+  const [state, setState] = useState<'ready' | 'busy' | 'failed'>('ready');
+  const search = async (pairs: string[]) => {
+    setState('busy');
+    try {
+      // Le calcul et sa liste de mots ne pèsent rien tant qu'on ne s'en sert pas.
+      const { resonances } = await import('../lib/resonance');
+      setFound(resonances(notes, id, new Set(pairs)));
+      setState('ready');
+    } catch {
+      setState('failed');
+    }
+  };
   const ignore = (pairs: string[]) => {
     setIgnored(pairs);
     writeIgnored(pairs);
   };
-  const shown = (found ?? []).flatMap((r) => {
+  const shown = (found?.list ?? []).flatMap((r) => {
     const note = notes.find((n) => n.id === r.id);
     return note && !ignored.includes(pairOf(id, r.id)) ? [{ ...r, note }] : [];
   });
@@ -39,32 +51,44 @@ export default function Resonances({ id, label, notes, content, found, setFound,
 
   return (
     <div className="text-sm">
-      <button onClick={() => search(ignored)} className="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500">
-        🔎 {found ? 'Chercher à nouveau' : 'Chercher des résonances'}
+      <button
+        onClick={() => search(ignored)}
+        disabled={state === 'busy'}
+        className="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-60"
+      >
+        🔎 {state === 'busy' ? 'Recherche…' : found ? 'Chercher à nouveau' : 'Chercher des résonances'}
       </button>
+      {state === 'failed' && (
+        <p className="mt-2 text-amber-400">La recherche n’a pas pu se charger. Recharge la page, connecté à Internet.</p>
+      )}
       {!found && (
         <p className="mt-2 text-gray-400">
           Notes qui parlent de la même chose que celle-ci, sans lien ni tag commun pour le dire.
         </p>
       )}
-      {found && !shown.length && <p className="mt-3 text-gray-400">Rien d’assez net parmi les notes sans lien ni tag commun avec celle-ci.</p>}
+      {found && !shown.length && <p className="mt-3 text-gray-400">Aucun mot parlant en commun avec les autres notes.</p>}
       {shown.length > 0 && (
         <>
           <div className="mt-3 px-3 py-2 rounded-lg border-2 border-blue-400 bg-blue-700 font-bold [overflow-wrap:anywhere]">
             {label}
           </div>
           <ul className="ml-3 border-l-2 border-dashed border-amber-500/70">
-            {shown.map(({ note, reasons, linkable }) => (
-              <li key={note.id} aria-label={noteLabel(note)} className="flex items-center pt-2">
+            {shown.map(({ note, score, strong, reasons, linkable }) => (
+              <li key={note.id} aria-label={noteLabel(note)} className={`flex items-center pt-2 ${strong ? '' : 'opacity-50 hover:opacity-100 focus-within:opacity-100'}`}>
                 <span className="w-4 shrink-0 border-t-2 border-dashed border-amber-500/70" aria-hidden />
                 <div className="flex-1 min-w-0 p-2 rounded-lg border-2 border-dashed border-amber-500/70 bg-gray-900">
-                  <button
-                    onClick={() => onOpen(note)}
-                    title="Ouvrir cette note"
-                    className="font-semibold text-left hover:underline [overflow-wrap:anywhere]"
-                  >
-                    {noteLabel(note)}
-                  </button>
+                  <div className="flex justify-between gap-2">
+                    <button
+                      onClick={() => onOpen(note)}
+                      title="Ouvrir cette note"
+                      className="min-w-0 font-semibold text-left hover:underline [overflow-wrap:anywhere]"
+                    >
+                      {noteLabel(note)}
+                    </button>
+                    <span title={strong ? 'Proximité' : 'Proximité faible'} className="text-amber-300">
+                      {Math.round(score * 100)} %
+                    </span>
+                  </div>
                   <ul className="my-1 text-xs text-gray-300 [overflow-wrap:anywhere]">
                     {reasons.map((r) => <li key={r}>{r}</li>)}
                   </ul>
@@ -100,6 +124,14 @@ export default function Resonances({ id, label, notes, content, found, setFound,
             ))}
           </ul>
         </>
+      )}
+      {found && found.linked + found.tagged > 0 && (
+        <p className="mt-3 text-xs text-gray-400">
+          Notes écartées : {[
+            found.linked && `${found.linked} déjà liée${found.linked > 1 ? 's' : ''}`,
+            found.tagged && `${found.tagged} avec un tag commun`,
+          ].filter(Boolean).join(', ')}.
+        </p>
       )}
       {found && here.length > 0 && (
         <button

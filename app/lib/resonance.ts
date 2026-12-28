@@ -1,181 +1,187 @@
 import type { Note } from '../types';
+import COMMON from './common-words';
+import { pairOf } from './ignored';
 import { CARD_TEMPLATE } from './kanban';
 import { codeRows, extractTags, noteFinder, noteSlug, wikiLinks } from './markdown-utils';
 import { GOAL_TEMPLATE } from './plan';
+import { fold, stem } from './stem.mjs';
 import { linkGraph } from './tree';
 
-/** Note qui semble liée à une autre sans que rien ne le dise, et pourquoi. */
+// Chargé au premier clic seulement, avec sa liste de mots : ne l'importer que par import().
+
+/** Note proche d'une autre par ses mots. */
 export type Resonance = {
   id: string;
+  /** De 0 à 1. */
   score: number;
+  /** Assez proche pour être mise en avant. */
+  strong: boolean;
   reasons: string[];
   /** Faux si [[Titre]] ne mènerait pas à cette note : sans titre, ou titre en double. */
   linkable: boolean;
 };
+/** linked, tagged : notes écartées, car déjà reliées ou réunies par un tag. */
+export type Resonances = { list: Resonance[]; linked: number; tagged: number };
 
 export const MOST = 5;
-/** En dessous, l'indice est trop mince pour être montré. */
-const ENOUGH = 1;
-/** Poids d'un titre écrit en toutes lettres : l'indice le plus sûr. */
-const NAMED = 4;
+const STRONG = 0.1;
+/** Titre d'une note écrit dans l'autre : l'indice le plus sûr après un titre identique. */
+const NAMED = 0.6;
+/** Un mot du titre compte comme s'il revenait trois fois dans le texte. */
+const TITLE = 3;
+
+const RANK = new Map(COMMON.split(' ').map((s, i) => [s, i]));
+/** Rang en dessous duquel un mot ne dit rien du sujet : est, pas, faire, chose… */
+const EMPTY = 150;
 
 const TEMPLATE_ROWS = new Set(
   `${CARD_TEMPLATE}\n${GOAL_TEMPLATE}`.split('\n').map((r) => r.trim()).filter((r) => r.startsWith('#'))
 );
 
-/** Sans casse ni accents. */
-const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]+/g, '').toLowerCase();
-/** Mots du texte, entourés d'espaces : « refonte du site ». */
+/** Mots entourés d'espaces, pour y chercher un titre entier : « refonte du site ». */
 const words = (text: string) => ` ${fold(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-
-const FILLER = 'zzz';
 
 /** Ce qu'on a écrit soi-même : ni code, ni liens, ni tags, ni titres des modèles. */
 function prose(content: string): string {
   const rows = content.split('\n');
   const code = codeRows(rows);
-  const text = rows.filter((r, i) => !code[i] && !TEMPLATE_ROWS.has(r.trim())).join('\n');
-  // Un mot factice à la place : les mots de part et d'autre ne se suivent pas.
-  return words(text.replace(/`[^`\n]*`|\[\[.+?\]\]|https?:\/\/\S+|\]\([^)]*\)|#'[^']+'|#[\p{L}\p{M}\p{N}_]+/gu, ` ${FILLER} `));
+  return rows
+    .filter((r, i) => !code[i] && !TEMPLATE_ROWS.has(r.trim()))
+    .join('\n')
+    // Un mot factice à la place : les mots de part et d'autre ne se suivent pas.
+    .replace(/`[^`\n]*`|\[\[.+?\]\]|https?:\/\/\S+|\]\([^)]*\)|#'[^']+'|#[\p{L}\p{M}\p{N}_]+/gu, ' zzz ');
 }
 
-/** Mots trop courants pour dire de quoi parle une note. */
-const COMMON = new Set(
-  words(`
-    ainsi alors apres assez aucun aucune aura aurait aussi autre autres avant avec avoir beaucoup bien bon bonne car
-    cela celle celles celui cependant ces cet cette ceux chaque chez comme comment contre dans deja depuis des
-    dernier derniere desormais deux doit doivent donc dont dès elle elles encore entre est etait etaient etant ete
-    etre eux faire fait faite faites faut fois font grand grande ici ils jamais jour jours juste les leur leurs lors
-    lui mais meme memes mes mettre mien mieux moins mois mon mot même nos notre notes note nous nouveau nouvelle non
-    ont ou oui par parce parler parle parfois pas passer pendant peu peut peuvent plus plusieurs plutot pour pourquoi
-    pouvoir premier premiere prendre presque puis quand que quel quelle quelles quelque quelques quels qui quoi rien
-    sans sera serait ses seul seulement sien soit son sont sous souvent sur tant tel telle tes tous tout toute toutes
-    tres trois trop une vers voici voila voir vos votre vous vraiment vais avait avaient semaine annee date heure
-    lundi mardi mercredi jeudi vendredi samedi dimanche ajouter afin
-    the and for with that this from are was you your not have has can will
-  `).trim().split(' ')
-);
+/** Importance de chaque racine d'un texte. */
+type Weights = Map<string, number>;
 
-/** Pluriel ramené au singulier : « loyers » et « loyer » disent la même chose. */
-const stem = (word: string) => (word.length > 3 ? word.replace(/[sx]$/, '') : word);
-const subjects = (text: string, numbers = false) =>
-  new Set(
-    [...new Set(text.split(' '))]
-      .filter((w) => w !== FILLER && !COMMON.has(w) && (/\p{L}/u.test(w) ? w.length > 2 : numbers && w))
-      .map(stem)
-  );
-
-/** Part de vocabulaire commune, de 0 à 1 ; un mot rare y compte plus qu'un mot courant. */
-function overlap(a: Set<string>, b: Set<string>, rarity: (word: string) => number) {
-  const size = (set: Set<string>) => {
+/** Cosinus : part de vocabulaire important commune, et ces mots, les plus parlants d'abord. */
+function closeness(a: Weights, b: Weights) {
+  const size = (w: Weights) => {
     let sum = 0;
-    for (const w of set) sum += rarity(w) ** 2;
+    for (const v of w.values()) sum += v * v;
     return Math.sqrt(sum);
   };
-  const common = [...a].filter((w) => b.has(w)).sort((x, y) => rarity(y) - rarity(x) || x.localeCompare(y));
-  const share = common.length ? common.reduce((sum, w) => sum + rarity(w) ** 2, 0) / (size(a) * size(b)) : 0;
-  return { common, share };
+  const common = [...a].flatMap(([s, v]) => (b.has(s) ? [{ s, v: v * b.get(s)! }] : []));
+  const total = common.reduce((sum, c) => sum + c.v, 0);
+  return {
+    common: common.sort((x, y) => y.v - x.v || x.s.localeCompare(y.s)).map((c) => c.s),
+    share: total ? total / (size(a) * size(b)) : 0,
+  };
 }
-
-/** Paires de notes à ne plus proposer. */
-export const pairOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 /**
- * Notes qui résonnent avec celle-ci, les plus fortes d'abord : même titre ou titre
- * proche, titre écrit sans lien, mots rares en commun. Celles qu'un lien ou un tag
- * rapproche déjà sont écartées : ce lien-là est exprimé.
- * Les mêmes notes donnent toujours le même résultat.
+ * Notes les plus proches de celle-ci par leurs mots (TF-IDF et cosinus), sauf celles
+ * qu'un lien ou un tag rapproche déjà. Un mot compte d'autant plus qu'il est rare en
+ * français et dans le coffre, et qu'il revient dans la note. Les mêmes notes donnent
+ * toujours le même résultat.
  */
-export function resonances(notes: Note[], id: string, ignored: ReadonlySet<string>): Resonance[] {
+export function resonances(notes: Note[], id: string, ignored: ReadonlySet<string>): Resonances {
   const open = notes.find((n) => n.id === id);
-  if (!open) return [];
+  if (!open) return { list: [], linked: 0, tagged: 0 };
   const { out, into } = linkGraph(notes);
   const find = noteFinder(notes);
-  const linked = new Set([...(out.get(id)?.keys() ?? []), ...(into.get(id) ?? []).map((n) => n.id)]);
+  const links = new Set([...(out.get(id)?.keys() ?? []), ...(into.get(id) ?? []).map((n) => n.id)]);
   const tags = new Set(extractTags(open.content));
 
-  // Vocabulaire de chaque note, et nombre de notes qui emploient chaque mot.
-  const texts = new Map(notes.map((n) => [n.id, { title: words(n.title), text: prose(n.content) }]));
-  const topics = new Map(
-    [...texts].map(([key, t]) => [key, { title: subjects(t.title, true), all: subjects(t.title + t.text) }])
+  // Racines de chaque note. Le même mot revient souvent : il n'est analysé qu'une fois.
+  const known = new Map<string, string>();
+  const spelling = new Map<string, string>(); // racine → mot écrit dans la note ouverte
+  const count = (text: string, times: number, into: Weights, own: boolean) => {
+    for (const word of text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []) {
+      let root = known.get(word);
+      if (root === undefined) {
+        const letters = /\p{L}/u.test(word);
+        root = word === 'zzz' || (letters && word.length < 3) ? '' : letters ? stem(word) : word;
+        if ((RANK.get(root) ?? EMPTY) < EMPTY) root = '';
+        known.set(word, root);
+      }
+      if (!root) continue;
+      into.set(root, (into.get(root) ?? 0) + times);
+      if (own && !spelling.has(root)) spelling.set(root, word);
+    }
+  };
+  const texts = new Map(
+    notes.map((n) => {
+      const own = n.id === id;
+      const text = prose(n.content);
+      const title: Weights = new Map();
+      const all: Weights = new Map();
+      count(n.title, 1, title, own);
+      count(n.title, TITLE, all, own);
+      count(text, 1, all, own);
+      return [n.id, { name: words(n.title), text: words(text), title, all }];
+    })
   );
   const uses = new Map<string, number>();
-  for (const t of topics.values()) for (const w of new Set([...t.title, ...t.all])) uses.set(w, (uses.get(w) ?? 0) + 1);
-  const rare = new Map([...uses].map(([w, count]) => [w, Math.log(1 + notes.length / count)]));
-  const rarity = (word: string) => rare.get(word)!;
+  for (const { all } of texts.values()) for (const s of all.keys()) uses.set(s, (uses.get(s) ?? 0) + 1);
+  const weigh = (counts: Weights, numbers: boolean): Weights =>
+    new Map(
+      [...counts].flatMap(([s, n]) => {
+        // Dans le texte, un nombre seul ne dit rien ; dans un titre, il distingue une série.
+        if (!numbers && !/\p{L}/u.test(s)) return [];
+        const french = Math.sqrt((RANK.get(s) ?? RANK.size) / RANK.size);
+        return [[s, (1 + Math.log(n)) * french * Math.log(1 + notes.length / uses.get(s)!)] as const];
+      })
+    );
 
-  const { title, text } = texts.get(id)!;
-  const topic = topics.get(id)!;
-  // Les mots s'affichent comme ils sont écrits, accents compris.
-  const spelling = new Map<string, string>();
-  for (const w of `${open.title} ${open.content}`.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []) {
-    const key = stem(fold(w));
-    if (!spelling.has(key)) spelling.set(key, w);
+  const mine = texts.get(id)!;
+  const myTitle = weigh(mine.title, true);
+  const myWords = weigh(mine.all, false);
+  const named = (name: string) => name.trim().length >= 4 && /\p{L}/u.test(name);
+  const spell = (list: string[]) => list.slice(0, 4).map((s) => spelling.get(s) ?? s).join(', ');
+
+  let linked = 0;
+  let tagged = 0;
+  const found: (Resonance & { title: string })[] = [];
+  for (const n of notes) {
+    if (n.id === id) continue;
+    if (links.has(n.id)) {
+      linked++;
+      continue;
+    }
+    if (extractTags(n.content).some((t) => tags.has(t))) {
+      tagged++;
+      continue;
+    }
+    if (ignored.has(pairOf(id, n.id))) continue;
+
+    const their = texts.get(n.id)!;
+    const same = !!mine.name.trim() && their.name === mine.name;
+    const cites = !same && named(their.name) && mine.text.includes(their.name);
+    const cited = !same && named(mine.name) && their.text.includes(mine.name);
+    const titles = closeness(myTitle, weigh(their.title, true));
+    const { common, share } = closeness(myWords, weigh(their.all, false));
+    const near = titles.share >= 0.2;
+    // Un seul mot en commun peut être un hasard : montré, mais jamais mis en avant.
+    const sure = same || cites || cited || near || common.length > 1;
+    const score = same ? 1 : Math.min(0.99, Math.max(share, titles.share * NAMED, cites || cited ? NAMED + share / 3 : 0));
+    if (score < 0.01) continue;
+
+    const reasons: string[] = [];
+    if (same) reasons.push('Même titre');
+    if (cites) reasons.push('Son titre est écrit dans cette note');
+    if (cited) reasons.push('Elle écrit le titre de cette note');
+    if (!same && near) reasons.push(`Titres proches : ${spell(titles.common)}`);
+    // Inutile de répéter les mots d'un titre déjà donné en raison.
+    const told = new Set([...(near ? titles.common : []), ...(cites ? their.title.keys() : []), ...(cited ? mine.title.keys() : [])]);
+    const rest = common.filter((s) => !told.has(s));
+    if (rest.length) reasons.push(`${rest.length > 1 ? 'Mots communs' : 'Mot commun'} : ${spell(rest)}`);
+    found.push({
+      id: n.id,
+      title: n.title,
+      score,
+      strong: sure && score >= STRONG,
+      reasons,
+      linkable: !same && !!n.title.trim() && find(noteSlug(wikiLinks(`[[${n.title}]]`)[0] ?? ''))?.id === n.id,
+    });
   }
-  const named = (t: string) => t.trim().length >= 4 && /\p{L}/u.test(t);
-
-  return notes
-    .flatMap((n) => {
-      if (n.id === id || linked.has(n.id) || ignored.has(pairOf(id, n.id))) return [];
-      if (extractTags(n.content).some((t) => tags.has(t))) return [];
-      const their = texts.get(n.id)!;
-      const same = !!title.trim() && their.title === title;
-      const linkable =
-        !same && !!n.title.trim() && find(noteSlug(wikiLinks(`[[${n.title}]]`)[0] ?? ''))?.id === n.id;
-      let score = 0;
-      const reasons: string[] = [];
-      const spell = (list: string[]) => list.slice(0, 4).map((w) => spelling.get(w) ?? w).join(', ');
-      const near = overlap(topic.title, topics.get(n.id)!.title, rarity);
-      if (same) {
-        score += 2 * NAMED;
-        reasons.push('Même titre');
-      } else if (near.share >= 0.2) {
-        score += NAMED * near.share;
-        reasons.push(`Titres proches : ${spell(near.common)}`);
-      }
-      const cites = !same && named(their.title) && text.includes(their.title);
-      const cited = !same && named(title) && their.text.includes(title);
-      if (cites) reasons.push('Son titre est écrit dans cette note');
-      if (cited) reasons.push('Elle écrit le titre de cette note');
-      score += NAMED * (Number(cites) + Number(cited));
-      // Un seul mot en commun peut être un hasard.
-      const said = overlap(topic.all, topics.get(n.id)!.all, rarity);
-      if (said.common.length > 1) {
-        const points = 10 * said.share;
-        score += points;
-        // Mots du titre déjà donnés en raison : inutile de les répéter.
-        const fresh = said.common.filter((w) => !near.common.includes(w));
-        if (points >= ENOUGH / 2 && fresh.length && !cites && !cited) reasons.push(`Mots communs : ${spell(fresh)}`);
-      }
-      return score >= ENOUGH && reasons.length ? [{ id: n.id, title: n.title, score, reasons, linkable }] : [];
-    })
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
+  const list = found
+    .sort(
+      (a, b) =>
+        Number(b.strong) - Number(a.strong) || b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id)
+    )
     .slice(0, MOST)
-    .map(({ id, score, reasons, linkable }) => ({ id, score, reasons, linkable }));
-}
-
-/** Ajoute un lien en fin de note, à la suite de ceux qui s'y trouvent déjà. */
-export function appendLink(content: string, title: string): string {
-  const text = content.trimEnd();
-  if (!text) return `[[${title}]]`;
-  const last = text.slice(text.lastIndexOf('\n') + 1);
-  return `${text}${/^\[\[.+\]\]$/.test(last) ? ' ' : '\n\n'}[[${title}]]`;
-}
-
-const KEY = process.env.APP_DEV ? 'portable-notes-dev-ignored' : 'portable-notes-ignored';
-
-/** Propositions ignorées, gardées sur cet appareil. */
-export function readIgnored(): string[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(list) ? list.filter((p) => typeof p === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-export function writeIgnored(pairs: string[]) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(pairs));
-  } catch {} // elles reviendront : sans gravité
+    .map(({ id, score, strong, reasons, linkable }) => ({ id, score, strong, reasons, linkable }));
+  return { list, linked, tagged };
 }

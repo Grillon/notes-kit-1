@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { GOAL_TEMPLATE } from '../app/lib/plan';
-import { MOST, appendLink, pairOf, resonances } from '../app/lib/resonance';
+import { pairOf } from '../app/lib/ignored';
+import { appendLink } from '../app/lib/markdown-utils';
+import { MOST, resonances } from '../app/lib/resonance';
+import { stem } from '../app/lib/stem.mjs';
 import type { Note } from '../app/types';
 
 const note = (title: string, content = '', id = title): Note => ({ id, title, content, createdAt: '', updatedAt: '' });
-const find = (notes: Note[], ignored: string[] = []) => resonances(notes, notes[0].id, new Set(ignored));
+const strong = (notes: Note[], id: string) => resonances(notes, id, new Set()).list.filter((r) => r.strong);
+const find = (notes: Note[], ignored: string[] = []) => resonances(notes, notes[0].id, new Set(ignored)).list;
 const why = (notes: Note[]) => find(notes).map((r) => [r.id, ...r.reasons]);
 
 describe('resonances', () => {
@@ -20,7 +24,7 @@ describe('resonances', () => {
       note('A', `${GOAL_TEMPLATE}\nmaisonnette \`Serveur\` https://x.fr/jardin #cuisine TVA 2027`),
       ...['Maison', 'Serveur', 'Jardin', 'Cuisine', 'TVA', '2027', 'Objectif', 'Bilan'].map((t) => note(t)),
     ];
-    expect(find(notes)).toEqual([]);
+    expect(strong(notes, 'A')).toEqual([]);
   });
 
   it('ne propose pas une note déjà liée, dans un sens ou dans l’autre', () => {
@@ -42,13 +46,13 @@ describe('resonances', () => {
     const ids = find(notes).map((r) => r.id);
     expect(ids).toEqual(['Zone Nord', 'B', 'C', 'D', 'E']);
     expect(ids).toHaveLength(MOST);
-    expect(resonances([notes[0], ...notes.slice(1).reverse()], 'A', new Set()).map((r) => r.id)).toEqual(ids);
+    expect(resonances([notes[0], ...notes.slice(1).reverse()], 'A', new Set()).list.map((r) => r.id)).toEqual(ids);
   });
 
   it('oublie les paires ignorées, dans les deux sens', () => {
     const notes = [note('A', 'loyer caution'), note('B', 'loyer caution')];
     expect(find(notes, [pairOf('B', 'A')])).toEqual([]);
-    expect(resonances(notes, 'B', new Set([pairOf('A', 'B')]))).toEqual([]);
+    expect(resonances(notes, 'B', new Set([pairOf('A', 'B')])).list).toEqual([]);
   });
 
   it('met en premier une note du même titre, sans proposer de lien ambigu', () => {
@@ -74,7 +78,7 @@ describe('resonances', () => {
       note('Lectures', 'Finir le livre sur Unix. Commencer celui de Meadows.'),
       note('Réunion du 12', 'Point rapide avec toute l’équipe, rien de décidé, on se revoit bientôt.'),
     ];
-    const ids = (id: string) => resonances(vault, id, new Set()).map((r) => r.id);
+    const ids = (id: string) => strong(vault, id).map((r) => r.id);
     it.each([
       ['Assurance voiture', 'Appel MAIF'],
       ['Voyage au Japon', 'Budget Japon'],
@@ -88,13 +92,64 @@ describe('resonances', () => {
       expect(ids(id)).toEqual([]);
     });
     it('les mots sont montrés comme ils sont écrits', () => {
-      expect(resonances(vault, 'Assurance voiture', new Set())[0].reasons).toEqual(['Mots communs : contrat, franchise, maif']);
+      expect(strong(vault, 'Assurance voiture')[0].reasons).toEqual(['Mots communs : maif, franchise, contrat']);
     });
   });
 
   it('une série numérotée ne se propose pas toute entière', () => {
-    expect(find(Array.from({ length: 30 }, (_, i) => note(`Veille ${i + 1}`)))).toEqual([]);
+    const serie = Array.from({ length: 30 }, (_, i) => note(`Veille ${i + 1}`));
+    expect(strong(serie, 'Veille 1')).toEqual([]);
   });
+});
+
+describe('second coffre, avec d’autres formes des mots', () => {
+  const vault = [
+    note('Facturation', 'Relancer les impayés, envoyer les factures aux clients avant la fin du trimestre.'),
+    note('Fin de trimestre', 'Penser à facturer chaque client, puis relance de ceux qui n’ont rien payé.'),
+    note('Potager', 'Tomates et courgettes. Arrosage le soir, plantation après les gelées.'),
+    note('À faire dehors', 'Planter les tomates, arroser, tailler la haie.'),
+    note('Sauvegardes', 'Configurer rsync sur le serveur, une copie chaque nuit.'),
+    note('Panne de mardi', 'Le disque du serveur était plein, la sauvegarde rsync a échoué.'),
+    note('Anniversaire de Léa', 'Gâteau, bougies, inviter les cousins.'),
+    note('Films à voir', 'Le dernier Miyazaki, et revoir Playtime.'),
+    note('Mot de passe du wifi', 'Collé sous la box.'),
+    note('Pensée', 'Faire moins de choses mais les faire bien. Prendre le temps.'),
+  ];
+  it.each([
+    ['Facturation', 'Fin de trimestre'],
+    ['Potager', 'À faire dehors'],
+    ['Sauvegardes', 'Panne de mardi'],
+  ])('« %s » et « %s » se trouvent, et rien d’autre', (a, b) => {
+    expect(strong(vault, a).map((r) => r.id)).toEqual([b]);
+    expect(strong(vault, b).map((r) => r.id)).toEqual([a]);
+  });
+  it.each(['Anniversaire de Léa', 'Films à voir', 'Mot de passe du wifi', 'Pensée'])('« %s » reste seule', (id) => {
+    expect(strong(vault, id)).toEqual([]);
+  });
+});
+
+it('un seul mot en commun est montré, jamais mis en avant', () => {
+  expect(find([note('A', 'levain'), note('B', 'levain')])).toMatchObject([{ id: 'B', strong: false, reasons: ['Mot commun : levain'] }]);
+});
+
+it('un mot répété compte davantage', () => {
+  const others = ['farine sel', 'huile sel', 'eau sel'].map((t, i) => note(`n${i}`, t));
+  const score = (text: string) => resonances([note('A', 'levain levain levain levain farine'), note('B', text), ...others], 'A', new Set()).list.find((r) => r.id === 'B')!.score;
+  expect(score('levain levain levain four')).toBeGreaterThan(score('levain four four four'));
+});
+
+it('compte les notes écartées', () => {
+  const notes = [note('A', '[[B]] #x'), note('B'), note('C', '#x'), note('D', '#x'), note('E', '[[A]]')];
+  expect(resonances(notes, 'A', new Set())).toEqual({ list: [], linked: 2, tagged: 2 });
+});
+
+it('stem réunit les mots d’une même famille', () => {
+  for (const family of ['facture factures facturer facturation', 'loyer loyers', 'résonance Résonances resonance', 'planter plantation', 'arroser arrosage', 'nettoyer nettoyage']) {
+    expect(new Set(family.split(' ').map(stem)).size).toBe(1);
+  }
+  for (const [a, b] of [['loyer', 'loi'], ['partage', 'part'], ['station', 'st'], ['avantage', 'avant'], ['village', 'ville']]) {
+    expect(stem(a)).not.toBe(stem(b));
+  }
 });
 
 it('appendLink place le lien en fin de note, à la suite des autres', () => {

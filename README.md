@@ -30,7 +30,7 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 | 🔗 Liens entre notes | `[[Titre]]` ouvre la note et suit ses renommages ; le bouton ←, le Retour du navigateur ou le geste du téléphone ramène à la précédente |
 | 📑 Index | Titres, listes et liens d’une note en branches |
 | 🧠 Mindmap | Trois vues d’une note : ses liens directs, un à trois niveaux de liens (la carte garde en transparence le chemin parcouru), ou ses tags et les notes qui les partagent |
-| 🔎 Résonances | À la demande, dans la mindmap : jusqu’à cinq notes qui parlent de la même chose que la note ouverte, sans lien ni tag commun, avec la raison. On relie ou on ignore ; rien n’est ajouté d’office |
+| 🔎 Résonances | À la demande, dans la mindmap : les cinq notes les plus proches par leurs mots, sans lien ni tag commun, avec leur score et la raison. On relie ou on ignore ; rien n’est ajouté d’office |
 | ◫ Deux volets | Sur grand écran, chaque côté affiche au choix le texte, l’index ou une mindmap ; l’éditeur est à gauche |
 | 📋 Kanban | À faire, En cours, En attente, Fait. Une carte est une note avec une étape et une priorité ; cocher une prochaine étape la date et la range dans les étapes effectuées |
 | 🎯 Planning annuel | Quatre trimestres au-dessus du kanban. Un objectif est une note ; s’il est aussi une carte, il prend la couleur de son étape |
@@ -57,6 +57,7 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
   - [`remark-attributes`](https://github.com/arobase-che/remark-attributes)
   - [`rehype-highlight`](https://github.com/rehypejs/rehype-highlight)
 - **Chiffrement** : API WebCrypto (AES-GCM / PBKDF2)
+- **Résonances** : TF-IDF et cosinus, calculés dans le navigateur ; racines des mots par [Snowball](https://github.com/oramasearch/orama) (`@orama/stemmers`), mots courants du français tirés de [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC BY-SA 4.0)
 - **Hors ligne** : service worker généré après le build (`scripts/build-sw.mjs`)
 
 ---
