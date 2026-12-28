@@ -599,6 +599,48 @@ describe('retour et mindmap', () => {
     localStorage.clear();
   });
 
+  it('les résonances se cherchent à la demande, se relient ou s\'ignorent', async () => {
+    vi.mocked(storage.list).mockResolvedValue([
+      note('a', 'Refonte', 'voir le client Dupont, serveur, domaine #web'), note('b', 'Client Dupont', ''), note('c', 'Hébergement', 'serveur et domaine'), note('e', 'Blog', 'serveur et domaine #web'), note('d', 'Recette', ''),
+    ]);
+    render(<Page />);
+    await screen.findByDisplayValue('Refonte');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
+    const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
+    fireEvent.click(map().getByText('Résonances'));
+    expect(map().queryByRole('listitem', { name: 'Client Dupont' })).toBeNull(); // rien sans demande
+    fireEvent.click(map().getByText(/Chercher des résonances/));
+    await map().findByRole('listitem', { name: 'Client Dupont' });
+    const item = (name: string) => within(map().getByRole('listitem', { name }));
+    expect(item('Client Dupont').getByText('Son titre est écrit dans cette note')).toBeTruthy();
+    expect(item('Hébergement').getByText(/^Mots communs : (domaine, serveur|serveur, domaine)$/)).toBeTruthy();
+    expect(map().queryByRole('listitem', { name: 'Recette' })).toBeNull();
+    expect(map().queryByRole('listitem', { name: 'Blog' })).toBeNull(); // tag commun : déjà exprimé
+    expect(map().getByText('Notes écartées : 1 avec un tag commun.')).toBeTruthy();
+    fireEvent.click(item('Client Dupont').getByText('🔗 Relier'));
+    expect(document.querySelector('textarea')!.value).toBe('voir le client Dupont, serveur, domaine #web\n\n[[Client Dupont]]');
+    expect(item('Client Dupont').getByText(/Reliée/)).toBeTruthy();
+    fireEvent.click(item('Hébergement').getByText('Ignorer'));
+    fireEvent.click(map().getByText(/Chercher à nouveau/));
+    expect(await map().findByText(/Aucune note vraiment proche/)).toBeTruthy();
+    fireEvent.click(map().getByText('Revoir la proposition ignorée'));
+    expect(await map().findByRole('listitem', { name: 'Hébergement' })).toBeTruthy();
+  });
+
+  it('les résonances peu sûres restent repliées', async () => {
+    vi.mocked(storage.list).mockResolvedValue([note('a', 'Pain', 'levain, farine'), note('b', 'Pizza', 'levain, farine'), note('c', 'Culture', 'levain')]);
+    render(<Page />);
+    await screen.findByDisplayValue('Pain');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
+    fireEvent.click(screen.getByText('Résonances'));
+    fireEvent.click(screen.getByText(/Chercher des résonances/));
+    const more = (await screen.findByText('Moins sûr (1)')).closest('details')!;
+    expect(more.open).toBe(false);
+    expect(within(more).getByText('Culture')).toBeTruthy();
+    expect(within(more).queryByText('Pizza')).toBeNull();
+    expect(screen.getAllByText(/^proche à \d+ %$/)).toHaveLength(2);
+  });
+
   it('Entrée poursuit la liste, Maj+Entrée non', async () => {
     render(<Page />);
     await screen.findByDisplayValue('Courses');

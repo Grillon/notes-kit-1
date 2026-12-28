@@ -88,3 +88,11 @@ export function noteLinkTarget(href: string | null | undefined): string | null {
     return href.slice('note:'.length);
   }
 }
+
+/** Ajoute un lien en fin de note, à la suite de ceux qui s'y trouvent déjà. */
+export function appendLink(content: string, title: string): string {
+  const text = content.trimEnd();
+  if (!text) return `[[${title}]]`;
+  const last = text.slice(text.lastIndexOf('\n') + 1);
+  return `${text}${/^\[\[.+\]\]$/.test(last) ? ' ' : '\n\n'}[[${title}]]`;
+}

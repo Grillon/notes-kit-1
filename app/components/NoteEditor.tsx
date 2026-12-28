@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import 'highlight.js/styles/github-dark.css';
-import { extractTags, noteLinkTarget, renderMarkdown } from '../lib/markdown-utils';
+import { appendLink, extractTags, noteLinkTarget, renderMarkdown } from '../lib/markdown-utils';
 import type { Note, ImageData } from '../types';
 import type { FileData } from '../lib/storage';
 import { storage } from '../lib/storage';
@@ -274,6 +274,17 @@ export default function NoteEditor({
     requestAnimationFrame(() => window.scrollTo(scrollX, scrollY));
   };
 
+  // === Lien proposé par les résonances, ajouté en fin de note ===
+  const addLink = (title: string) => {
+    const { scrollX, scrollY } = window;
+    edit((value) => {
+      const from = value.trimEnd().length;
+      const text = appendLink(value, title).slice(from);
+      return { from, to: value.length, text, start: from + text.length, end: from + text.length };
+    });
+    requestAnimationFrame(() => window.scrollTo(scrollX, scrollY));
+  };
+
   if (!draft) return <div className="text-gray-500">Aucune note sélectionnée</div>;
   const shown = { ...draft, stage: card?.stage, plan: goal?.plan };
 
@@ -285,7 +296,9 @@ export default function NoteEditor({
         </div>
       );
     }
-    if (pane === 'map') return <MindMap key={side} side={side} note={shown} notes={notes} onOpen={onOpen} />;
+    if (pane === 'map') {
+      return <MindMap key={side} side={side} note={shown} notes={notes} onOpen={onOpen} onLink={addLink} />;
+    }
     return (
       <div className="markdown-preview overflow-auto" onClick={handlePreviewClick} onChange={handleStep}>
       <ReactMarkdown
