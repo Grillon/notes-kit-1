@@ -622,9 +622,23 @@ describe('retour et mindmap', () => {
     expect(item('Client Dupont').getByText(/Reliée/)).toBeTruthy();
     fireEvent.click(item('Hébergement').getByText('Ignorer'));
     fireEvent.click(map().getByText(/Chercher à nouveau/));
-    expect(await map().findByText(/Aucun mot parlant/)).toBeTruthy();
+    expect(await map().findByText(/Aucune note vraiment proche/)).toBeTruthy();
     fireEvent.click(map().getByText('Revoir la proposition ignorée'));
     expect(await map().findByRole('listitem', { name: 'Hébergement' })).toBeTruthy();
+  });
+
+  it('les résonances peu sûres restent repliées', async () => {
+    vi.mocked(storage.list).mockResolvedValue([note('a', 'Pain', 'levain, farine'), note('b', 'Pizza', 'levain, farine'), note('c', 'Culture', 'levain')]);
+    render(<Page />);
+    await screen.findByDisplayValue('Pain');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
+    fireEvent.click(screen.getByText('Résonances'));
+    fireEvent.click(screen.getByText(/Chercher des résonances/));
+    const more = (await screen.findByText('Moins sûr (1)')).closest('details')!;
+    expect(more.open).toBe(false);
+    expect(within(more).getByText('Culture')).toBeTruthy();
+    expect(within(more).queryByText('Pizza')).toBeNull();
+    expect(screen.getAllByText(/^proche à \d+ %$/)).toHaveLength(2);
   });
 
   it('Entrée poursuit la liste, Maj+Entrée non', async () => {

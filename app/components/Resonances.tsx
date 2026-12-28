@@ -48,6 +48,61 @@ export default function Resonances({ id, label, notes, content, found, setFound,
   const linked = new Set(wikiLinks(content).map(noteSlug));
   // Seulement celles de cette note : les autres ne la concernent pas.
   const here = ignored.filter((pair) => pair.split('|').includes(id));
+  const close = shown.filter((r) => r.strong);
+  const unsure = shown.filter((r) => !r.strong);
+  const rows = (list: typeof shown) => (
+      <ul className="ml-3 border-l-2 border-dashed border-amber-500/70">
+        {list.map(({ note, score, reasons, linkable }) => (
+          <li key={note.id} aria-label={noteLabel(note)} className="flex items-center pt-2">
+            <span className="w-4 shrink-0 border-t-2 border-dashed border-amber-500/70" aria-hidden />
+            <div className="flex-1 min-w-0 p-2 rounded-lg border-2 border-dashed border-amber-500/70 bg-gray-900">
+              <div className="flex justify-between gap-2">
+                <button
+                  onClick={() => onOpen(note)}
+                  title="Ouvrir cette note"
+                  className="min-w-0 font-semibold text-left hover:underline [overflow-wrap:anywhere]"
+                >
+                  {noteLabel(note)}
+                </button>
+                <span className="shrink-0 text-amber-300">
+                  proche à {Math.round(score * 100)} %
+                </span>
+              </div>
+              <ul className="my-1 text-xs text-gray-300 [overflow-wrap:anywhere]">
+                {reasons.map((r) => <li key={r}>{r}</li>)}
+              </ul>
+              {!linkable && (
+                <p className="mb-1 text-xs text-gray-400">
+                  Pour la relier, donne-lui d’abord un titre que n’a aucune autre note.
+                </p>
+              )}
+              {linkable && linked.has(noteSlug(note.title)) ? (
+                <span className="text-green-400">✓ Reliée, en fin de note</span>
+              ) : (
+                <div className="flex gap-2">
+                  {linkable && (
+                    <button
+                      onClick={() => onLink(note.title)}
+                      title={`Ajoute [[${note.title}]] à la fin de la note`}
+                      className={small}
+                    >
+                      🔗 Relier
+                    </button>
+                  )}
+                  <button
+                    onClick={() => ignore([...ignored, pairOf(id, note.id)])}
+                    title="Ne plus proposer ce rapprochement"
+                    className={small}
+                  >
+                    Ignorer
+                  </button>
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+  );
 
   return (
     <div className="text-sm">
@@ -66,64 +121,20 @@ export default function Resonances({ id, label, notes, content, found, setFound,
           Notes qui parlent de la même chose que celle-ci, sans lien ni tag commun pour le dire.
         </p>
       )}
-      {found && !shown.length && <p className="mt-3 text-gray-400">Aucun mot parlant en commun avec les autres notes.</p>}
-      {shown.length > 0 && (
+      {found && !close.length && <p className="mt-3 text-gray-400">Aucune note vraiment proche.</p>}
+      {close.length > 0 && (
         <>
           <div className="mt-3 px-3 py-2 rounded-lg border-2 border-blue-400 bg-blue-700 font-bold [overflow-wrap:anywhere]">
             {label}
           </div>
-          <ul className="ml-3 border-l-2 border-dashed border-amber-500/70">
-            {shown.map(({ note, score, strong, reasons, linkable }) => (
-              <li key={note.id} aria-label={noteLabel(note)} className={`flex items-center pt-2 ${strong ? '' : 'opacity-50 hover:opacity-100 focus-within:opacity-100'}`}>
-                <span className="w-4 shrink-0 border-t-2 border-dashed border-amber-500/70" aria-hidden />
-                <div className="flex-1 min-w-0 p-2 rounded-lg border-2 border-dashed border-amber-500/70 bg-gray-900">
-                  <div className="flex justify-between gap-2">
-                    <button
-                      onClick={() => onOpen(note)}
-                      title="Ouvrir cette note"
-                      className="min-w-0 font-semibold text-left hover:underline [overflow-wrap:anywhere]"
-                    >
-                      {noteLabel(note)}
-                    </button>
-                    <span title={strong ? 'Proximité' : 'Proximité faible'} className="text-amber-300">
-                      {Math.round(score * 100)} %
-                    </span>
-                  </div>
-                  <ul className="my-1 text-xs text-gray-300 [overflow-wrap:anywhere]">
-                    {reasons.map((r) => <li key={r}>{r}</li>)}
-                  </ul>
-                  {!linkable && (
-                    <p className="mb-1 text-xs text-gray-400">
-                      Pour la relier, donne-lui d’abord un titre que n’a aucune autre note.
-                    </p>
-                  )}
-                  {linkable && linked.has(noteSlug(note.title)) ? (
-                    <span className="text-green-400">✓ Reliée, en fin de note</span>
-                  ) : (
-                    <div className="flex gap-2">
-                      {linkable && (
-                        <button
-                          onClick={() => onLink(note.title)}
-                          title={`Ajoute [[${note.title}]] à la fin de la note`}
-                          className={small}
-                        >
-                          🔗 Relier
-                        </button>
-                      )}
-                      <button
-                        onClick={() => ignore([...ignored, pairOf(id, note.id)])}
-                        title="Ne plus proposer ce rapprochement"
-                        className={small}
-                      >
-                        Ignorer
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+          {rows(close)}
         </>
+      )}
+      {unsure.length > 0 && (
+        <details className="mt-3">
+          <summary className="text-gray-400 cursor-pointer hover:text-gray-200">Moins sûr ({unsure.length})</summary>
+          {rows(unsure)}
+        </details>
       )}
       {found && found.linked + found.tagged > 0 && (
         <p className="mt-3 text-xs text-gray-400">

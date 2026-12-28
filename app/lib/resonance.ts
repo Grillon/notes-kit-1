@@ -14,7 +14,7 @@ export type Resonance = {
   id: string;
   /** De 0 à 1. */
   score: number;
-  /** Assez proche pour être mise en avant. */
+  /** Assez proche pour être montrée d'emblée ; les autres attendent sous « Moins sûr ». */
   strong: boolean;
   reasons: string[];
   /** Faux si [[Titre]] ne mènerait pas à cette note : sans titre, ou titre en double. */
@@ -24,6 +24,7 @@ export type Resonance = {
 export type Resonances = { list: Resonance[]; linked: number; tagged: number };
 
 export const MOST = 5;
+/** Proximité en dessous de laquelle une note n'est montrée que si on le demande. */
 const STRONG = 0.1;
 /** Titre d'une note écrit dans l'autre : l'indice le plus sûr après un titre identique. */
 const NAMED = 0.6;
