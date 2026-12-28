@@ -30,7 +30,7 @@ et peut être échangée **par fichiers portables (`.json` ou `.pen.json`)**.
 | 🔗 Liens entre notes | `[[Titre]]` ouvre la note et suit ses renommages ; le bouton ←, le Retour du navigateur ou le geste du téléphone ramène à la précédente |
 | 📑 Index | Titres, listes et liens d’une note en branches |
 | 🧠 Mindmap | Trois vues d’une note : ses liens directs, un à trois niveaux de liens (la carte garde en transparence le chemin parcouru), ou ses tags et les notes qui les partagent |
-| 🔎 Résonances | À la demande, dans la mindmap : jusqu’à cinq notes qui semblent liées à la note ouverte sans l’être, avec la raison. On relie ou on ignore ; rien n’est ajouté d’office |
+| 🔎 Résonances | À la demande, dans la mindmap : jusqu’à cinq notes qui parlent de la même chose que la note ouverte, sans lien ni tag commun, avec la raison. On relie ou on ignore ; rien n’est ajouté d’office |
 | ◫ Deux volets | Sur grand écran, chaque côté affiche au choix le texte, l’index ou une mindmap ; l’éditeur est à gauche |
 | 📋 Kanban | À faire, En cours, En attente, Fait. Une carte est une note avec une étape et une priorité ; cocher une prochaine étape la date et la range dans les étapes effectuées |
 | 🎯 Planning annuel | Quatre trimestres au-dessus du kanban. Un objectif est une note ; s’il est aussi une carte, il prend la couleur de son étape |

@@ -601,7 +601,7 @@ describe('retour et mindmap', () => {
 
   it('les résonances se cherchent à la demande, se relient ou s\'ignorent', async () => {
     vi.mocked(storage.list).mockResolvedValue([
-      note('a', 'Refonte', 'voir le client Dupont #web'), note('b', 'Client Dupont', ''), note('c', 'Hébergement', '#web'), note('d', 'Recette', ''),
+      note('a', 'Refonte', 'voir le client Dupont, serveur, domaine #web'), note('b', 'Client Dupont', ''), note('c', 'Hébergement', 'serveur et domaine'), note('e', 'Blog', 'serveur et domaine #web'), note('d', 'Recette', ''),
     ]);
     render(<Page />);
     await screen.findByDisplayValue('Refonte');
@@ -612,10 +612,11 @@ describe('retour et mindmap', () => {
     fireEvent.click(map().getByText(/Chercher des résonances/));
     const item = (name: string) => within(map().getByRole('listitem', { name }));
     expect(item('Client Dupont').getByText('Son titre est écrit dans cette note')).toBeTruthy();
-    expect(item('Hébergement').getByText('Tag commun : #web')).toBeTruthy();
+    expect(item('Hébergement').getByText('Mots communs : domaine, serveur')).toBeTruthy();
     expect(map().queryByRole('listitem', { name: 'Recette' })).toBeNull();
+    expect(map().queryByRole('listitem', { name: 'Blog' })).toBeNull(); // tag commun : déjà exprimé
     fireEvent.click(item('Client Dupont').getByText('🔗 Relier'));
-    expect(document.querySelector('textarea')!.value).toBe('voir le client Dupont #web\n\n[[Client Dupont]]');
+    expect(document.querySelector('textarea')!.value).toBe('voir le client Dupont, serveur, domaine #web\n\n[[Client Dupont]]');
     expect(item('Client Dupont').getByText(/Reliée/)).toBeTruthy();
     fireEvent.click(item('Hébergement').getByText('Ignorer'));
     fireEvent.click(map().getByText(/Chercher à nouveau/));
