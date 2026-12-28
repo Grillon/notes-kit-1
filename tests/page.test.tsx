@@ -599,6 +599,31 @@ describe('retour et mindmap', () => {
     localStorage.clear();
   });
 
+  it('les résonances se cherchent à la demande, se relient ou s\'ignorent', async () => {
+    vi.mocked(storage.list).mockResolvedValue([
+      note('a', 'Refonte', 'voir le client Dupont #web'), note('b', 'Client Dupont', ''), note('c', 'Hébergement', '#web'), note('d', 'Recette', ''),
+    ]);
+    render(<Page />);
+    await screen.findByDisplayValue('Refonte');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Volet droit' })).getByText('🧠 Mindmap'));
+    const map = () => within(screen.getByRole('group', { name: 'Mindmap de la note' }));
+    fireEvent.click(map().getByText('Résonances'));
+    expect(map().queryByRole('listitem', { name: 'Client Dupont' })).toBeNull(); // rien sans demande
+    fireEvent.click(map().getByText(/Chercher des résonances/));
+    const item = (name: string) => within(map().getByRole('listitem', { name }));
+    expect(item('Client Dupont').getByText('Son titre est écrit dans cette note')).toBeTruthy();
+    expect(item('Hébergement').getByText('Tag commun : #web')).toBeTruthy();
+    expect(map().queryByRole('listitem', { name: 'Recette' })).toBeNull();
+    fireEvent.click(item('Client Dupont').getByText('🔗 Relier'));
+    expect(document.querySelector('textarea')!.value).toBe('voir le client Dupont #web\n\n[[Client Dupont]]');
+    expect(item('Client Dupont').getByText(/Reliée/)).toBeTruthy();
+    fireEvent.click(item('Hébergement').getByText('Ignorer'));
+    fireEvent.click(map().getByText(/Chercher à nouveau/));
+    expect(map().getByText(/Rien d’assez net/)).toBeTruthy();
+    fireEvent.click(map().getByText('Revoir la proposition ignorée'));
+    expect(item('Hébergement')).toBeTruthy();
+  });
+
   it('Entrée poursuit la liste, Maj+Entrée non', async () => {
     render(<Page />);
     await screen.findByDisplayValue('Courses');

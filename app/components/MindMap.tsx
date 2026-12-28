@@ -3,8 +3,10 @@ import { useMemo, useState } from 'react';
 import type { Note } from '../types';
 import { noteLabel } from '../lib/kanban';
 import { tagNotes, tagTree, type Twig } from '../lib/tree';
+import type { Resonance } from '../lib/resonance';
 import LevelMap from './LevelMap';
 import LinkMap from './LinkMap';
+import Resonances from './Resonances';
 import TreeMap from './TreeMap';
 
 type Props = {
@@ -14,12 +16,15 @@ type Props = {
   onOpen: (n: Note) => void;
   /** Volet affiché : chacun retient son choix. */
   side: 'left' | 'right';
+  /** Ajoute un lien vers ce titre dans la note ouverte. */
+  onLink: (title: string) => void;
 };
 
 const KINDS = [
   ['links', 'Liens'],
   ['levels', 'Niveaux'],
   ['tags', 'Tags'],
+  ['resonance', 'Résonances'],
 ] as const;
 type Kind = (typeof KINDS)[number][0];
 const LEVELS = [1, 2, 3];
@@ -39,8 +44,8 @@ const saved = (side: Props['side']): { kind: Kind; depth: number } => {
 };
 const chip = (on: boolean) => `px-2 py-1 rounded ${on ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'}`;
 
-/** Notes liées, par liens directs, par niveaux de liens ou par tags. */
-export default function MindMap({ note, notes, onOpen, side }: Props) {
+/** Notes liées, par liens directs, par niveaux de liens ou par tags, et celles qui pourraient l'être. */
+export default function MindMap({ note, notes, onOpen, side, onLink }: Props) {
   const [{ kind, depth }, setChoice] = useState(() => saved(side));
   const choose = (choice: { kind: Kind; depth: number }) => {
     setChoice(choice);
@@ -48,6 +53,8 @@ export default function MindMap({ note, notes, onOpen, side }: Props) {
       localStorage.setItem(keyOf(side), `${choice.kind}:${choice.depth}`);
     } catch {} // choix non retenu : sans gravité
   };
+  // Résonances demandées, par note : retrouvées en revenant d'une proposition.
+  const [found, setFound] = useState<Record<string, Resonance[]>>({});
   // La saisie en cours compte, avant même d'être enregistrée.
   const { id, title, content } = note;
   const current = useMemo(
@@ -60,7 +67,7 @@ export default function MindMap({ note, notes, onOpen, side }: Props) {
   return (
     <div role="group" aria-label="Mindmap de la note">
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <div role="group" aria-label="Type de mindmap" className="flex gap-1">
+        <div role="group" aria-label="Type de mindmap" className="flex flex-wrap gap-1">
           {KINDS.map(([k, name]) => (
             <button key={k} onClick={() => choose({ kind: k, depth })} aria-pressed={kind === k} className={chip(kind === k)}>
               {name}
@@ -86,6 +93,18 @@ export default function MindMap({ note, notes, onOpen, side }: Props) {
       {kind === 'links' && <LinkMap note={note} notes={notes} onOpen={onOpen} />}
       {kind === 'levels' && <LevelMap id={id} label={label} notes={current} depth={depth} onOpen={onOpen} />}
       {kind === 'tags' && <Tags key={id} root={root} notes={current} content={content} onOpen={onOpen} />}
+      {kind === 'resonance' && (
+        <Resonances
+          id={id}
+          label={label}
+          notes={current}
+          content={content}
+          found={found[id]}
+          setFound={(list) => setFound({ ...found, [id]: list })}
+          onOpen={onOpen}
+          onLink={onLink}
+        />
+      )}
     </div>
   );
 }
